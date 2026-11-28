@@ -856,7 +856,7 @@ EXPORT(int, _sceKernelGetTimerTime) {
 }
 
 // Locks a lightweight mutex, waiting while another thread holds it
-SceInt32 lock_lw_mutex(EmuEnvState &emuenv, const char *export_name, SceUID thread_id, Ptr<SceKernelLwMutexWork> workarea, SceInt32 lock_count, SceUInt32 *timeout, bool callbacks) {
+static SceInt32 lock_lw_mutex(EmuEnvState &emuenv, const char *export_name, SceUID thread_id, Ptr<SceKernelLwMutexWork> workarea, SceInt32 lock_count, SceUInt32 *timeout, bool callbacks) {
     if (!workarea)
         return RET_ERROR(SCE_KERNEL_ERROR_INVALID_ARGUMENT);
     const MutexRef mutex = emuenv.kernel.objects.find<LwMutex>(workarea.get(emuenv.mem)->uid);

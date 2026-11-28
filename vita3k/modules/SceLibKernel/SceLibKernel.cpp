@@ -541,7 +541,7 @@ EXPORT(int, sceIoCompleteMultiple) {
 
 EXPORT(int, sceIoDevctl, const char *dev, SceInt cmd, Ptr<const void> indata, SceSize inlen, Ptr<void> outdata, SceSize outlen) {
     TRACY_FUNC(sceIoDevctl, dev, cmd, indata, inlen, outdata, outlen);
-    return devctl(emuenv, export_name, dev, cmd, indata, inlen, outdata, outlen);
+    return CALL_EXPORT(_sceIoDevctl, dev, cmd, indata, inlen, outdata, outlen);
 }
 
 EXPORT(int, sceIoDevctlAsync) {
@@ -556,7 +556,7 @@ EXPORT(int, sceIoDopen, const char *dir) {
 
 EXPORT(int, sceIoDread, const SceUID fd, SceIoDirent *dir) {
     TRACY_FUNC(sceIoDread, fd, dir);
-    return dread(emuenv, export_name, fd, dir);
+    return CALL_EXPORT(_sceIoDread, fd, dir);
 }
 
 EXPORT(int, sceIoGetstat, const char *file, SceIoStat *stat) {
@@ -576,7 +576,7 @@ EXPORT(int, sceIoGetstatByFd, const SceUID fd, SceIoStat *stat) {
 
 EXPORT(int, sceIoIoctl, SceUID fd, int cmd, Ptr<const void> argp, SceSize arglen, Ptr<void> bufp, SceSize buflen) {
     TRACY_FUNC(sceIoIoctl, fd, cmd, argp, arglen, bufp, buflen);
-    return ioctl(emuenv, export_name, fd, cmd, argp, arglen, bufp, buflen);
+    return CALL_EXPORT(_sceIoIoctl, fd, cmd, argp, arglen, bufp, buflen);
 }
 
 EXPORT(int, sceIoIoctlAsync) {
@@ -624,7 +624,7 @@ EXPORT(int, sceIoOpenAsync) {
 
 EXPORT(SceSSize, sceIoPread, SceUID fd, Ptr<void> buf, SceSize nbyte, SceOff offset) {
     TRACY_FUNC(sceIoPread, fd, buf, nbyte, offset);
-    return pread_file(emuenv.io, fd, mapped_buffer(emuenv.mem, buf, nbyte), nbyte, offset, export_name);
+    return CALL_EXPORT(_sceIoPread, fd, buf, nbyte, offset);
 }
 
 EXPORT(int, sceIoPreadAsync) {
@@ -634,7 +634,7 @@ EXPORT(int, sceIoPreadAsync) {
 
 EXPORT(SceSSize, sceIoPwrite, SceUID fd, Ptr<const void> buf, SceSize nbyte, SceOff offset) {
     TRACY_FUNC(sceIoPwrite, fd, buf, nbyte, offset);
-    return pwrite_file(emuenv.io, fd, mapped_buffer(emuenv.mem, buf, nbyte), nbyte, offset, export_name);
+    return CALL_EXPORT(_sceIoPwrite, fd, buf, nbyte, offset);
 }
 
 EXPORT(int, sceIoPwriteAsync) {
@@ -1541,19 +1541,19 @@ EXPORT(SceUID, sceKernelLoadStartModule, const char *moduleFileName, SceSize arg
     return CALL_EXPORT(_sceKernelLoadStartModule, moduleFileName, args, argp, flags, pOpt, pRes);
 }
 
-EXPORT(int, sceKernelLockLwMutex, Ptr<SceKernelLwMutexWork> workarea, int lock_count, unsigned int *ptimeout) {
+EXPORT(int, sceKernelLockLwMutex, Ptr<SceKernelLwMutexWork> workarea, int lock_count, Ptr<SceUInt32> ptimeout) {
     TRACY_FUNC(sceKernelLockLwMutex, workarea, lock_count, ptimeout);
     if (emuenv.kernel.get_thread(thread_id)->tls_slot(TLS_LWMUTEX_NO_WAIT) != 0)
         return RET_ERROR(SCE_KERNEL_ERROR_CAN_NOT_WAIT);
-    return lock_lw_mutex(emuenv, export_name, thread_id, workarea, lock_count, ptimeout, false);
+    return CALL_EXPORT(_sceKernelLockLwMutex, workarea, lock_count, ptimeout, 0);
 }
 
-EXPORT(int, sceKernelLockLwMutex_0, Ptr<SceKernelLwMutexWork> workarea, int lock_count, unsigned int *ptimeout) {
+EXPORT(int, sceKernelLockLwMutex_0, Ptr<SceKernelLwMutexWork> workarea, int lock_count, Ptr<SceUInt32> ptimeout) {
     TRACY_FUNC(sceKernelLockLwMutex_0, workarea, lock_count, ptimeout);
     return CALL_EXPORT(sceKernelLockLwMutex, workarea, lock_count, ptimeout);
 }
 
-EXPORT(int, sceKernelLockLwMutexCB, Ptr<SceKernelLwMutexWork> workarea, int lock_count, unsigned int *ptimeout) {
+EXPORT(int, sceKernelLockLwMutexCB, Ptr<SceKernelLwMutexWork> workarea, int lock_count, Ptr<SceUInt32> ptimeout) {
     TRACY_FUNC(sceKernelLockLwMutexCB, workarea, lock_count, ptimeout);
     if (emuenv.kernel.get_thread(thread_id)->tls_slot(TLS_LWMUTEX_NO_WAIT) != 0)
         return RET_ERROR(SCE_KERNEL_ERROR_CAN_NOT_WAIT);
@@ -1568,10 +1568,10 @@ EXPORT(int, sceKernelLockLwMutexCB, Ptr<SceKernelLwMutexWork> workarea, int lock
     const SceInt32 taken = mutex->try_acquire(emuenv.mem, *emuenv.kernel.get_thread(thread_id), lock_count);
     if (taken != SCE_KERNEL_ERROR_LW_MUTEX_FAILED_TO_OWN)
         return taken;
-    return lock_lw_mutex(emuenv, export_name, thread_id, workarea, lock_count, ptimeout, true);
+    return CALL_EXPORT(_sceKernelLockLwMutex, workarea, lock_count, ptimeout, 1);
 }
 
-EXPORT(int, sceKernelLockLwMutexCB_0, Ptr<SceKernelLwMutexWork> workarea, int lock_count, unsigned int *ptimeout) {
+EXPORT(int, sceKernelLockLwMutexCB_0, Ptr<SceKernelLwMutexWork> workarea, int lock_count, Ptr<SceUInt32> ptimeout) {
     TRACY_FUNC(sceKernelLockLwMutexCB_0, workarea, lock_count, ptimeout);
     return CALL_EXPORT(sceKernelLockLwMutexCB, workarea, lock_count, ptimeout);
 }

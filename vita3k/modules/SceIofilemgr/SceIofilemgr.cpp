@@ -45,7 +45,13 @@ EXPORT(int, _sceIoCompleteMultiple) {
     return UNIMPLEMENTED();
 }
 
-int devctl(EmuEnvState &emuenv, const char *export_name, const char *dev, SceInt cmd, Ptr<const void> indata, SceSize inlen, Ptr<void> outdata, SceSize outlen) {
+// The host pointer of a guest buffer of size bytes, or nullptr when it isn't all mapped
+template <typename T>
+static T *mapped_buffer(const MemState &mem, Ptr<T> buf, SceSize size) {
+    return is_valid_addr_len(mem, buf.address(), size) ? buf.get(mem) : nullptr;
+}
+
+static int devctl(EmuEnvState &emuenv, const char *export_name, const char *dev, SceInt cmd, Ptr<const void> indata, SceSize inlen, Ptr<void> outdata, SceSize outlen) {
     // The device name is copied with a limit of 0x400 bytes
     if (dev && strnlen(dev, 0x400) == 0x400)
         return RET_ERROR(SCE_KERNEL_ERROR_NO_MEMORY);
@@ -101,7 +107,7 @@ int devctl(EmuEnvState &emuenv, const char *export_name, const char *dev, SceInt
 }
 
 // The ioctl reads its input and output from the guest after the descriptor and command checks
-int ioctl(EmuEnvState &emuenv, const char *export_name, SceUID fd, int cmd, Ptr<const void> indata, SceSize inlen, Ptr<void> outdata, SceSize outlen) {
+static int ioctl(EmuEnvState &emuenv, const char *export_name, SceUID fd, int cmd, Ptr<const void> indata, SceSize inlen, Ptr<void> outdata, SceSize outlen) {
     if (const int error = ioctl_check(emuenv.io, fd, cmd, export_name); error < 0)
         return error;
     if ((indata && !is_valid_addr_len(emuenv.mem, indata.address(), inlen)) || (outdata && !is_valid_addr_len(emuenv.mem, outdata.address(), outlen)))
@@ -112,7 +118,7 @@ int ioctl(EmuEnvState &emuenv, const char *export_name, SceUID fd, int cmd, Ptr<
     return ioctl_file(emuenv.io, fd, cmd, in, out, outlen, export_name);
 }
 
-int dread(EmuEnvState &emuenv, const char *export_name, SceUID fd, SceIoDirent *dir) {
+static int dread(EmuEnvState &emuenv, const char *export_name, SceUID fd, SceIoDirent *dir) {
     if (!dir)
         return RET_ERROR(SCE_KERNEL_ERROR_ILLEGAL_ADDR);
     return read_dir(emuenv.io, fd, dir, emuenv.vita_fs_path, export_name);
