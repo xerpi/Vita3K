@@ -38,6 +38,9 @@ static std::ostream &operator<<(std::ostream &out, const ArgLayout &layout) {
     case ArgLocation::fp:
         out << "s" << layout.offset;
         break;
+    case ArgLocation::block:
+        out << "block + " << layout.offset;
+        break;
     }
 
     return out;
@@ -140,4 +143,74 @@ TEST(lay_out, vargs_does_not_affect_layout) {
 
     ASSERT_EQ(std::get<0>(actual), layouts);
     ASSERT_EQ(std::get<1>(actual), state);
+}
+
+// The syscall layouts below are the ones libkernel builds for the named calls
+
+TEST(lay_out_syscall, arguments_that_fit_stay_in_registers) {
+    // sceKernelPollEventFlag(id, pattern, mode, out)
+    const auto actual = lay_out_syscall<int32_t, uint32_t, uint32_t, uint32_t>();
+    EXPECT_EQ(actual.block_used, 0);
+    EXPECT_EQ(actual.args[3], (ArgLayout{ ArgLocation::gpr, 3 }));
+}
+
+TEST(lay_out_syscall, three_words_move_into_a_block_in_r3) {
+    // sceKernelStartModule(uid, args, argp, flags, option, status)
+    const auto actual = lay_out_syscall<int32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t>();
+    const std::array<ArgLayout, 6> layouts = { {
+        { ArgLocation::gpr, 0 },
+        { ArgLocation::gpr, 1 },
+        { ArgLocation::gpr, 2 },
+        { ArgLocation::block, 0 },
+        { ArgLocation::block, 4 },
+        { ArgLocation::block, 8 },
+    } };
+    EXPECT_EQ(actual.args, layouts);
+    EXPECT_EQ(actual.block_register, 3);
+    EXPECT_EQ(actual.block_used, 12);
+}
+
+TEST(lay_out_syscall, two_words_move_into_a_block_in_r3) {
+    // sceKernelWaitEventFlag(id, pattern, mode, out, timeout)
+    const auto actual = lay_out_syscall<int32_t, uint32_t, uint32_t, uint32_t, uint32_t>();
+    EXPECT_EQ(actual.args[3], (ArgLayout{ ArgLocation::block, 0 }));
+    EXPECT_EQ(actual.args[4], (ArgLayout{ ArgLocation::block, 4 }));
+    EXPECT_EQ(actual.block_register, 3);
+    EXPECT_EQ(actual.block_used, 8);
+}
+
+TEST(lay_out_syscall, a_64_bit_value_on_the_stack_moves_into_a_block_in_r3) {
+    // sceIoPread(fd, buf, size, offset)
+    const auto actual = lay_out_syscall<int32_t, uint32_t, uint32_t, int64_t>();
+    EXPECT_EQ(actual.args[2], (ArgLayout{ ArgLocation::gpr, 2 }));
+    EXPECT_EQ(actual.args[3], (ArgLayout{ ArgLocation::block, 0 }));
+    EXPECT_EQ(actual.block_register, 3);
+    EXPECT_EQ(actual.block_used, 8);
+}
+
+TEST(lay_out_syscall, a_64_bit_value_ending_in_r3_moves_and_the_block_takes_the_hole) {
+    // sceIoLseek(fd, offset, whence)
+    const auto actual = lay_out_syscall<int32_t, int64_t, int32_t>();
+    const std::array<ArgLayout, 3> layouts = { {
+        { ArgLocation::gpr, 0 },
+        { ArgLocation::block, 0 },
+        { ArgLocation::block, 8 },
+    } };
+    EXPECT_EQ(actual.args, layouts);
+    EXPECT_EQ(actual.block_register, 1);
+    EXPECT_EQ(actual.block_used, 12);
+}
+
+TEST(lay_out_syscall, a_64_bit_third_argument_moves_into_a_block_in_r2) {
+    // sceKernelSetEventWithNotifyCallback(id, pattern, user_data, notify_arg)
+    const auto actual = lay_out_syscall<int32_t, uint32_t, uint64_t, uint32_t>();
+    const std::array<ArgLayout, 4> layouts = { {
+        { ArgLocation::gpr, 0 },
+        { ArgLocation::gpr, 1 },
+        { ArgLocation::block, 0 },
+        { ArgLocation::block, 8 },
+    } };
+    EXPECT_EQ(actual.args, layouts);
+    EXPECT_EQ(actual.block_register, 2);
+    EXPECT_EQ(actual.block_used, 12);
 }

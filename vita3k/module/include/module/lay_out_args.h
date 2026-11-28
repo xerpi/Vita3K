@@ -64,3 +64,45 @@ consteval std::tuple<ArgsLayout<Args...>, LayoutArgsState> lay_out() {
 
     return { layout, state };
 }
+
+// Where a syscall finds its arguments when libkernel is the caller. When they don't all fit in r0
+// to r3, libkernel keeps the leading ones that end in r2 or lower and copies the rest, in order, into
+// a block on its stack whose address goes in the next register.
+template <typename... Args>
+struct SyscallLayout {
+    ArgsLayout<Args...> args;
+    // The register with the block address
+    std::size_t block_register;
+    // The bytes the arguments in the block take, 0 when there is no block
+    std::size_t block_used;
+};
+
+template <typename... Args>
+consteval SyscallLayout<Args...> lay_out_syscall() {
+    const auto [plain, state] = lay_out<Args...>();
+    SyscallLayout<Args...> layout{ plain, 0, 0 };
+    bool fits = true;
+    for (const ArgLayout &arg : plain)
+        fits = fits && arg.location == ArgLocation::gpr;
+    if (fits)
+        return layout;
+
+    constexpr std::array<std::size_t, sizeof...(Args)> sizes{ sizeof(Args)... };
+    std::size_t i = 0;
+    for (; i < sizes.size(); ++i) {
+        if (plain[i].location != ArgLocation::gpr)
+            break;
+        const std::size_t last = plain[i].offset + (sizes[i] + 3) / 4 - 1;
+        if (last > 2)
+            break;
+        layout.block_register = last + 1;
+    }
+    std::size_t offset = 0;
+    for (; i < sizes.size(); ++i) {
+        offset = align(offset, 4);
+        layout.args[i] = { ArgLocation::block, offset };
+        offset += sizes[i];
+    }
+    layout.block_used = offset;
+    return layout;
+}

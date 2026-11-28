@@ -41,6 +41,14 @@
     extern const ImportFn import_##name = make_bridge<&export_##name>(#name, &export_##name); \
     DECL_EXPORT(ret, name, ##__VA_ARGS__)
 
+// A syscall export, declared with the arguments of the user call. The ones libkernel moves into a
+// block come from the 0x10 bytes the syscall copies, or size bytes for EXPORT_SYSCALL_COPY.
+#define EXPORT_SYSCALL_COPY(size, ret, name, ...)                                                           \
+    DECL_EXPORT(ret, name, ##__VA_ARGS__);                                                                  \
+    extern const ImportFn import_##name = make_syscall_bridge<&export_##name, size>(#name, &export_##name); \
+    DECL_EXPORT(ret, name, ##__VA_ARGS__)
+#define EXPORT_SYSCALL(ret, name, ...) EXPORT_SYSCALL_COPY(0x10, ret, name, ##__VA_ARGS__)
+
 #define DECL_VAR_EXPORT(name) Address export_##name(EmuEnvState &emuenv)
 #define VAR_EXPORT(name)                                         \
     DECL_VAR_EXPORT(name);                                       \

@@ -40,6 +40,10 @@ T read(CPUState &cpu, const ArgLayout &arg, const MemState &mem) {
         if constexpr (std::is_same_v<T, float>) {
             return cpu.get_float_reg(arg.offset);
         }
+        break;
+    case ArgLocation::block:
+        // Syscall bridges read these from their copy of the block
+        break;
     }
     return T();
 }

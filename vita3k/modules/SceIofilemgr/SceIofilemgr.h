@@ -26,19 +26,6 @@ typedef struct _sceIoLseekOpt {
     uint32_t unk;
 } _sceIoLseekOpt;
 
-// A 64 bit file offset as libkernel passes it to the pread and pwrite syscalls, low word first
-struct _sceIoOffsetOpt {
-    SceUInt32 low;
-    SceUInt32 high;
-};
-
-// The input length, output buffer and output length of a devctl or ioctl syscall
-struct _sceIoControlOpt {
-    SceSize inlen;
-    Ptr<void> outdata;
-    SceSize outlen;
-};
-
 // The devctl and dread behind both the user exports and their syscalls
 // The host pointer of a guest buffer of size bytes, or nullptr when it isn't all mapped
 template <typename T>

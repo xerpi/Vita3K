@@ -22,7 +22,8 @@
 enum class ArgLocation {
     gpr,
     stack,
-    fp
+    fp,
+    block
 };
 
 struct ArgLayout {

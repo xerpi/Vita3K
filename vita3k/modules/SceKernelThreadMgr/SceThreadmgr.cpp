@@ -1163,63 +1163,48 @@ EXPORT(SceInt32, _sceKernelWaitCondCB, SceUID condId, SceUInt32 *pTimeout) {
     return result;
 }
 
-// The block of a wait syscall, or nullptr when its 0x10 bytes or its timeout aren't mapped
-template <typename Block>
-static const Block *wait_block(const MemState &mem, Ptr<const Block> opt) {
-    if (!is_valid_addr_len(mem, opt.address(), 0x10))
-        return nullptr;
-    const Block *const block = opt.get(mem);
-    if (block->timeout && !is_valid_addr_len(mem, block->timeout.address(), sizeof(SceUInt32)))
-        return nullptr;
-    return block;
-}
-
-// The wait works on copies of the outputs, which are written back in order after it
-static SceInt32 wait_event_syscall(EmuEnvState &emuenv, const char *export_name, SceUID thread_id, SceUID event_id, SceUInt32 bit_pattern, Ptr<SceUInt32> result_pattern, Ptr<const SceKernelWaitEventOpt> opt, bool callbacks) {
-    const SceKernelWaitEventOpt *const opt_block = wait_block(emuenv.mem, opt);
-    if (!opt_block)
+// The wait works on copies of the timeout and the outputs, which are written back in order after it
+static SceInt32 wait_event_syscall(EmuEnvState &emuenv, const char *export_name, SceUID thread_id, SceUID event_id, SceUInt32 bit_pattern, Ptr<SceUInt32> result_pattern, Ptr<SceUInt64> user_data, Ptr<SceUInt32> timeout, bool callbacks) {
+    if (timeout && !is_valid_addr_len(emuenv.mem, timeout.address(), sizeof(SceUInt32)))
         return RET_ERROR(SCE_KERNEL_ERROR_INVALID_MEMORY_ACCESS);
-    const SceKernelWaitEventOpt block = *opt_block;
     SceUInt32 pattern = 0;
-    SceUInt64 user_data = 0;
-    SceUInt32 timeout = block.timeout ? *block.timeout.get(emuenv.mem) : 0;
-    const SceInt32 result = wait_event(emuenv, export_name, thread_id, event_id, bit_pattern, result_pattern ? &pattern : nullptr, block.user_data ? &user_data : nullptr, block.timeout ? &timeout : nullptr, callbacks);
-    if ((result_pattern && !copy_out(emuenv.mem, result_pattern, pattern)) || (block.user_data && !copy_out(emuenv.mem, block.user_data, user_data)) || (block.timeout && !copy_out(emuenv.mem, block.timeout, timeout)))
+    SceUInt64 data = 0;
+    SceUInt32 time_left = timeout ? *timeout.get(emuenv.mem) : 0;
+    const SceInt32 result = wait_event(emuenv, export_name, thread_id, event_id, bit_pattern, result_pattern ? &pattern : nullptr, user_data ? &data : nullptr, timeout ? &time_left : nullptr, callbacks);
+    if ((result_pattern && !copy_out(emuenv.mem, result_pattern, pattern)) || (user_data && !copy_out(emuenv.mem, user_data, data)) || (timeout && !copy_out(emuenv.mem, timeout, time_left)))
         return RET_ERROR(SCE_KERNEL_ERROR_INVALID_MEMORY_ACCESS);
     return result;
 }
 
-static SceInt32 wait_event_flag_syscall(EmuEnvState &emuenv, const char *export_name, SceUID thread_id, SceUID evf_id, SceUInt32 bit_pattern, SceUInt32 wait_mode, Ptr<const SceKernelWaitEventFlagOpt> opt, bool callbacks) {
-    const SceKernelWaitEventFlagOpt *const opt_block = wait_block(emuenv.mem, opt);
-    if (!opt_block)
+static SceInt32 wait_event_flag_syscall(EmuEnvState &emuenv, const char *export_name, SceUID thread_id, SceUID evf_id, SceUInt32 bit_pattern, SceUInt32 wait_mode, Ptr<SceUInt32> result_pattern, Ptr<SceUInt32> timeout, bool callbacks) {
+    if (timeout && !is_valid_addr_len(emuenv.mem, timeout.address(), sizeof(SceUInt32)))
         return RET_ERROR(SCE_KERNEL_ERROR_INVALID_MEMORY_ACCESS);
-    const SceKernelWaitEventFlagOpt block = *opt_block;
     SceUInt32 pattern = 0;
-    SceUInt32 timeout = block.timeout ? *block.timeout.get(emuenv.mem) : 0;
-    const SceInt32 result = wait_event_flag(emuenv, export_name, thread_id, evf_id, bit_pattern, wait_mode, block.result_pattern ? &pattern : nullptr, block.timeout ? &timeout : nullptr, callbacks);
-    if ((block.result_pattern && !copy_out(emuenv.mem, block.result_pattern, pattern)) || (block.timeout && !copy_out(emuenv.mem, block.timeout, timeout)))
+    SceUInt32 time_left = timeout ? *timeout.get(emuenv.mem) : 0;
+    const SceInt32 result = wait_event_flag(emuenv, export_name, thread_id, evf_id, bit_pattern, wait_mode, result_pattern ? &pattern : nullptr, timeout ? &time_left : nullptr, callbacks);
+    if ((result_pattern && !copy_out(emuenv.mem, result_pattern, pattern)) || (timeout && !copy_out(emuenv.mem, timeout, time_left)))
         return RET_ERROR(SCE_KERNEL_ERROR_INVALID_MEMORY_ACCESS);
     return result;
 }
 
-EXPORT(SceInt32, _sceKernelWaitEvent, SceUID event_id, SceUInt32 bit_pattern, Ptr<SceUInt32> result_pattern, Ptr<const SceKernelWaitEventOpt> opt) {
-    TRACY_FUNC(_sceKernelWaitEvent, event_id, bit_pattern, result_pattern, opt);
-    return wait_event_syscall(emuenv, export_name, thread_id, event_id, bit_pattern, result_pattern, opt, false);
+EXPORT_SYSCALL(SceInt32, _sceKernelWaitEvent, SceUID event_id, SceUInt32 bit_pattern, Ptr<SceUInt32> result_pattern, Ptr<SceUInt64> user_data, Ptr<SceUInt32> timeout) {
+    TRACY_FUNC(_sceKernelWaitEvent, event_id, bit_pattern, result_pattern, user_data, timeout);
+    return wait_event_syscall(emuenv, export_name, thread_id, event_id, bit_pattern, result_pattern, user_data, timeout, false);
 }
 
-EXPORT(SceInt32, _sceKernelWaitEventCB, SceUID event_id, SceUInt32 bit_pattern, Ptr<SceUInt32> result_pattern, Ptr<const SceKernelWaitEventOpt> opt) {
-    TRACY_FUNC(_sceKernelWaitEventCB, event_id, bit_pattern, result_pattern, opt);
-    return wait_event_syscall(emuenv, export_name, thread_id, event_id, bit_pattern, result_pattern, opt, true);
+EXPORT_SYSCALL(SceInt32, _sceKernelWaitEventCB, SceUID event_id, SceUInt32 bit_pattern, Ptr<SceUInt32> result_pattern, Ptr<SceUInt64> user_data, Ptr<SceUInt32> timeout) {
+    TRACY_FUNC(_sceKernelWaitEventCB, event_id, bit_pattern, result_pattern, user_data, timeout);
+    return wait_event_syscall(emuenv, export_name, thread_id, event_id, bit_pattern, result_pattern, user_data, timeout, true);
 }
 
-EXPORT(SceInt32, _sceKernelWaitEventFlag, SceUID evfId, SceUInt32 bitPattern, SceUInt32 waitMode, Ptr<const SceKernelWaitEventFlagOpt> opt) {
-    TRACY_FUNC(_sceKernelWaitEventFlag, evfId, bitPattern, waitMode, opt);
-    return wait_event_flag_syscall(emuenv, export_name, thread_id, evfId, bitPattern, waitMode, opt, false);
+EXPORT_SYSCALL(SceInt32, _sceKernelWaitEventFlag, SceUID evfId, SceUInt32 bitPattern, SceUInt32 waitMode, Ptr<SceUInt32> result_pattern, Ptr<SceUInt32> timeout) {
+    TRACY_FUNC(_sceKernelWaitEventFlag, evfId, bitPattern, waitMode, result_pattern, timeout);
+    return wait_event_flag_syscall(emuenv, export_name, thread_id, evfId, bitPattern, waitMode, result_pattern, timeout, false);
 }
 
-EXPORT(SceInt32, _sceKernelWaitEventFlagCB, SceUID evfId, SceUInt32 bitPattern, SceUInt32 waitMode, Ptr<const SceKernelWaitEventFlagOpt> opt) {
-    TRACY_FUNC(_sceKernelWaitEventFlagCB, evfId, bitPattern, waitMode, opt);
-    return wait_event_flag_syscall(emuenv, export_name, thread_id, evfId, bitPattern, waitMode, opt, true);
+EXPORT_SYSCALL(SceInt32, _sceKernelWaitEventFlagCB, SceUID evfId, SceUInt32 bitPattern, SceUInt32 waitMode, Ptr<SceUInt32> result_pattern, Ptr<SceUInt32> timeout) {
+    TRACY_FUNC(_sceKernelWaitEventFlagCB, evfId, bitPattern, waitMode, result_pattern, timeout);
+    return wait_event_flag_syscall(emuenv, export_name, thread_id, evfId, bitPattern, waitMode, result_pattern, timeout, true);
 }
 
 EXPORT(int, _sceKernelWaitException) {

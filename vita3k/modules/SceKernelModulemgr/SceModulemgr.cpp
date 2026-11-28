@@ -51,23 +51,20 @@ static bool is_unreadable(const MemState &mem, Ptr<const void> option, SceSize s
     return option && !is_valid_addr_len(mem, option.address(), size);
 }
 
-// The module syscalls copy their block in first, then the option. They take only load flag 0x10
+// The module syscalls copy their option in after their block. They take only load flag 0x10
 // and no start or stop flags, and a start or stop needs the status pointer. The module id is looked
 // up before those checks, and the status is written back after the call, 0 after an error.
-EXPORT(SceUID, _sceKernelLoadStartModule, const char *path, SceSize args, Ptr<const void> argp, Ptr<const SceKernelModuleCall_opt> opt) {
-    TRACY_FUNC(_sceKernelLoadStartModule, path, args, argp, opt);
-    if (!is_valid_addr_len(emuenv.mem, opt.address(), sizeof(SceKernelModuleCall_opt)))
+EXPORT_SYSCALL(SceUID, _sceKernelLoadStartModule, const char *path, SceSize args, Ptr<const void> argp, SceUInt32 flags, Ptr<const void> option, Ptr<SceInt32> status) {
+    TRACY_FUNC(_sceKernelLoadStartModule, path, args, argp, flags, option, status);
+    if (is_unreadable(emuenv.mem, option, sizeof(SceSize)))
         return RET_ERROR(SCE_KERNEL_ERROR_INVALID_MEMORY_ACCESS);
-    const SceKernelModuleCall_opt block = *opt.get(emuenv.mem);
-    if (is_unreadable(emuenv.mem, block.option, sizeof(SceSize)))
-        return RET_ERROR(SCE_KERNEL_ERROR_INVALID_MEMORY_ACCESS);
-    SceInt32 status = 0;
+    SceInt32 entry_status = 0;
     SceUID result;
-    if (block.flags & ~0x10)
+    if (flags & ~0x10)
         result = RET_ERROR(SCE_KERNEL_ERROR_INVALID_FLAGS);
     else
-        result = kernel_load_start_module(emuenv, export_name, path, args, argp, &status);
-    return write_status(emuenv, export_name, block.status, status, result);
+        result = kernel_load_start_module(emuenv, export_name, path, args, argp, &entry_status);
+    return write_status(emuenv, export_name, status, entry_status, result);
 }
 
 EXPORT(int, _sceKernelOpenModule) {
@@ -75,62 +72,53 @@ EXPORT(int, _sceKernelOpenModule) {
     return UNIMPLEMENTED();
 }
 
-EXPORT(int, _sceKernelStartModule, SceUID uid, SceSize args, Ptr<const void> argp, Ptr<const SceKernelModuleCall_opt> opt) {
-    TRACY_FUNC(_sceKernelStartModule, uid, args, argp, opt);
-    if (!is_valid_addr_len(emuenv.mem, opt.address(), sizeof(SceKernelModuleCall_opt)))
+EXPORT_SYSCALL(int, _sceKernelStartModule, SceUID uid, SceSize args, Ptr<const void> argp, SceUInt32 flags, Ptr<const void> option, Ptr<SceInt32> status) {
+    TRACY_FUNC(_sceKernelStartModule, uid, args, argp, flags, option, status);
+    if (is_unreadable(emuenv.mem, option, sizeof(SceKernelStartModuleOpt)))
         return RET_ERROR(SCE_KERNEL_ERROR_INVALID_MEMORY_ACCESS);
-    const SceKernelModuleCall_opt block = *opt.get(emuenv.mem);
-    if (is_unreadable(emuenv.mem, block.option, sizeof(SceKernelStartModuleOpt)))
-        return RET_ERROR(SCE_KERNEL_ERROR_INVALID_MEMORY_ACCESS);
-    SceInt32 status = 0;
+    SceInt32 entry_status = 0;
     int result;
     if (!lock_and_find(uid, emuenv.kernel.loaded_modules, emuenv.kernel.mutex))
         result = RET_ERROR(SCE_KERNEL_ERROR_INVALID_UID);
-    else if (block.flags)
+    else if (flags)
         result = RET_ERROR(SCE_KERNEL_ERROR_INVALID_FLAGS);
-    else if (!block.status)
+    else if (!status)
         result = RET_ERROR(SCE_KERNEL_ERROR_INVALID_ARGUMENT);
     else
-        result = kernel_start_module(emuenv, export_name, uid, args, argp, &status);
-    return write_status(emuenv, export_name, block.status, status, result);
+        result = kernel_start_module(emuenv, export_name, uid, args, argp, &entry_status);
+    return write_status(emuenv, export_name, status, entry_status, result);
 }
 
-EXPORT(int, _sceKernelStopModule, SceUID uid, SceSize args, Ptr<const void> argp, Ptr<const SceKernelModuleCall_opt> opt) {
-    TRACY_FUNC(_sceKernelStopModule, uid, args, argp, opt);
-    if (!is_valid_addr_len(emuenv.mem, opt.address(), sizeof(SceKernelModuleCall_opt)))
+EXPORT_SYSCALL(int, _sceKernelStopModule, SceUID uid, SceSize args, Ptr<const void> argp, SceUInt32 flags, Ptr<const void> option, Ptr<SceInt32> status) {
+    TRACY_FUNC(_sceKernelStopModule, uid, args, argp, flags, option, status);
+    if (is_unreadable(emuenv.mem, option, sizeof(SceKernelStopModuleOpt)))
         return RET_ERROR(SCE_KERNEL_ERROR_INVALID_MEMORY_ACCESS);
-    const SceKernelModuleCall_opt block = *opt.get(emuenv.mem);
-    if (is_unreadable(emuenv.mem, block.option, sizeof(SceKernelStopModuleOpt)))
-        return RET_ERROR(SCE_KERNEL_ERROR_INVALID_MEMORY_ACCESS);
-    SceInt32 status = 0;
+    SceInt32 entry_status = 0;
     int result;
     if (!lock_and_find(uid, emuenv.kernel.loaded_modules, emuenv.kernel.mutex))
         result = RET_ERROR(SCE_KERNEL_ERROR_INVALID_UID);
-    else if (block.flags)
+    else if (flags)
         result = RET_ERROR(SCE_KERNEL_ERROR_INVALID_FLAGS);
-    else if (!block.status)
+    else if (!status)
         result = RET_ERROR(SCE_KERNEL_ERROR_INVALID_ARGUMENT);
     else
-        result = kernel_stop_module(emuenv, export_name, uid, args, argp, &status);
-    return write_status(emuenv, export_name, block.status, status, result);
+        result = kernel_stop_module(emuenv, export_name, uid, args, argp, &entry_status);
+    return write_status(emuenv, export_name, status, entry_status, result);
 }
 
-EXPORT(int, _sceKernelStopUnloadModule, SceUID uid, SceSize args, Ptr<const void> argp, Ptr<const SceKernelModuleCall_opt> opt) {
-    TRACY_FUNC(_sceKernelStopUnloadModule, uid, args, argp, opt);
-    if (!is_valid_addr_len(emuenv.mem, opt.address(), sizeof(SceKernelModuleCall_opt)))
+EXPORT_SYSCALL(int, _sceKernelStopUnloadModule, SceUID uid, SceSize args, Ptr<const void> argp, SceUInt32 flags, Ptr<const void> option, Ptr<SceInt32> status) {
+    TRACY_FUNC(_sceKernelStopUnloadModule, uid, args, argp, flags, option, status);
+    if (is_unreadable(emuenv.mem, option, sizeof(SceSize)))
         return RET_ERROR(SCE_KERNEL_ERROR_INVALID_MEMORY_ACCESS);
-    const SceKernelModuleCall_opt block = *opt.get(emuenv.mem);
-    if (is_unreadable(emuenv.mem, block.option, sizeof(SceSize)))
-        return RET_ERROR(SCE_KERNEL_ERROR_INVALID_MEMORY_ACCESS);
-    SceInt32 status = 0;
+    SceInt32 entry_status = 0;
     int result;
     if (!lock_and_find(uid, emuenv.kernel.loaded_modules, emuenv.kernel.mutex))
         result = RET_ERROR(SCE_KERNEL_ERROR_INVALID_UID);
-    else if (block.flags)
+    else if (flags)
         result = RET_ERROR(SCE_KERNEL_ERROR_INVALID_FLAGS);
     else
-        result = kernel_stop_unload_module(emuenv, export_name, uid, args, argp, &status);
-    return write_status(emuenv, export_name, block.status, status, result);
+        result = kernel_stop_unload_module(emuenv, export_name, uid, args, argp, &entry_status);
+    return write_status(emuenv, export_name, status, entry_status, result);
 }
 
 EXPORT(int, _sceKernelUnloadModule, SceUID uid, SceUInt32 flags, const void *pOpt) {

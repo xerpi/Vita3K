@@ -35,20 +35,6 @@ struct SceKernelWaitMultipleEventsOpt {
     Ptr<SceUInt32> timeout;
 };
 
-// The result pattern and timeout pointers, packed in a struct by the user wrappers of
-// sceKernelWaitEventFlag and sceKernelWaitEventFlagCB
-struct SceKernelWaitEventFlagOpt {
-    Ptr<SceUInt32> result_pattern;
-    Ptr<SceUInt32> timeout;
-};
-
-// The user data and timeout pointers, packed in a struct by the user wrappers of sceKernelWaitEvent
-// and sceKernelWaitEventCB
-struct SceKernelWaitEventOpt {
-    Ptr<SceUInt64> user_data;
-    Ptr<SceUInt32> timeout;
-};
-
 // The user data and the notify argument, packed in a struct by the user wrappers of
 // sceKernelSetEventWithNotifyCallback and sceKernelPulseEventWithNotifyCallback
 struct SceKernelEventNotifyOpt {
