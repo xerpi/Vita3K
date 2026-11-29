@@ -76,6 +76,8 @@ struct CPUState {
     // start() does
     // Writes an import's result to the registers the calling convention returns it in
     void write_call_result(const CallResult &result);
+    // Fills r2, r3, r12 and r1 unless the result is 64 bit, the way a syscall returns
+    void clobber_scratch_registers(const CallResult &result);
     uint32_t stack_alloc(size_t size);
     void stack_free(size_t size);
 

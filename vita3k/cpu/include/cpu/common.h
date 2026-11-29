@@ -46,6 +46,8 @@ struct GuestExit {
         returned,
         // Guest code called an import, value is its NID
         import,
+        // Guest code called an import of a syscall library, value is its NID
+        syscall,
         // A request_stop(), a breakpoint or a finished step
         stopped,
         // Guest code fetched from memory it may not run
@@ -57,6 +59,14 @@ struct GuestExit {
     // import has it too.
     bool debugger_stop = false;
 };
+
+// The SVC immediate of an HLE stub for an import of a syscall library. Other HLE stubs use 0.
+inline constexpr uint32_t SVC_SYSCALL = 1;
+
+// An HLE stub is an SVC, MOV pc, lr and the NID
+inline bool is_hle_stub(const uint32_t *stub) {
+    return (stub[0] == arm::ARM_SVC || stub[0] == (arm::ARM_SVC | SVC_SYSCALL)) && stub[1] == arm::ARM_MOV_PC_LR;
+}
 
 // An import's result, which the kernel writes to the registers when the call returns to guest code
 struct CallResult {

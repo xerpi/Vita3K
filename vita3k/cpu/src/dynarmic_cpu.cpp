@@ -324,9 +324,13 @@ GuestExit DynarmicCPU::run(RunMode mode) {
             reason = jit->Run();
         } while (reason == Dynarmic::HaltReason::Step || reason == Dynarmic::HaltReason::CacheInvalidation);
     }
-    // The NID is the word after the SVC. A stepped SVC reports the debugger stop with it.
-    if (Dynarmic::Has(reason, HALT_IMPORT))
-        return { GuestExit::Kind::import, *Ptr<uint32_t>(get_pc() + arm::ARM_INSTRUCTION_SIZE).get(mem), step };
+    // The PC is past the SVC of the stub, and the NID is its third word. A stepped SVC reports the
+    // debugger stop with it.
+    if (Dynarmic::Has(reason, HALT_IMPORT)) {
+        const uint32_t *const stub = Ptr<uint32_t>(get_pc() - arm::ARM_INSTRUCTION_SIZE).get(mem);
+        const GuestExit::Kind kind = stub[0] == (arm::ARM_SVC | SVC_SYSCALL) ? GuestExit::Kind::syscall : GuestExit::Kind::import;
+        return { kind, stub[2], step };
+    }
     if (Dynarmic::Has(reason, HALT_FAULT))
         return { GuestExit::Kind::fault };
     // A run that halted stopped at the return address, and a step never returns

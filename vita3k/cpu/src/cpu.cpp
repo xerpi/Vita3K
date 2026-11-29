@@ -78,6 +78,19 @@ void CPUState::write_call_result(const CallResult &result) {
         set_reg(i, result.regs[i]);
 }
 
+// The value a syscall leaves in the scratch registers
+static constexpr uint32_t SYSCALL_SCRATCH_FILL = 0xDEADBEEF;
+// A 64 bit result takes r0 and r1
+static constexpr uint8_t WIDE_RESULT_REG_COUNT = 2;
+
+void CPUState::clobber_scratch_registers(const CallResult &result) {
+    if (result.count != WIDE_RESULT_REG_COUNT)
+        set_reg(1, SYSCALL_SCRATCH_FILL);
+    set_reg(2, SYSCALL_SCRATCH_FILL);
+    set_reg(3, SYSCALL_SCRATCH_FILL);
+    set_reg(arm::REG_IP, SYSCALL_SCRATCH_FILL);
+}
+
 uint32_t CPUState::stack_alloc(size_t size) {
     const uint32_t new_sp = get_sp() - size;
     set_sp(new_sp);

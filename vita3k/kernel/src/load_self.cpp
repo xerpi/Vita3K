@@ -18,6 +18,7 @@
 #include <kernel/load_self.h>
 #include <kernel/relocation.h>
 #include <kernel/state.h>
+#include <kernel/syscall_libraries.h>
 #include <kernel/types.h>
 
 #include <cpu/arm.h>
@@ -166,15 +167,10 @@ static void unload_var_imports(const ImportEntry &import, KernelState &kernel, c
     }
 }
 
-// A stub that no library is linked to calls the HLE function of its NID
-static bool is_unlinked(const uint32_t *stub) {
-    return stub[0] == arm::ARM_SVC && stub[1] == arm::ARM_MOV_PC_LR;
-}
-
 // Points an import stub at a function, or at the HLE function of its NID for address 0
-static void write_stub(uint32_t *stub, uint32_t nid, Address address) {
+static void write_stub(uint32_t *stub, uint32_t library_nid, uint32_t nid, Address address) {
     if (!address) {
-        stub[0] = arm::ARM_SVC; // Call our interrupt hook.
+        stub[0] = is_syscall_library(library_nid) ? arm::ARM_SVC | SVC_SYSCALL : arm::ARM_SVC; // Call our interrupt hook.
         stub[1] = arm::ARM_MOV_PC_LR; // Return to the caller.
         stub[2] = nid; // Our interrupt hook will read this.
     } else {
@@ -216,7 +212,7 @@ static void link_stub(KernelState &kernel, MemState &mem, uint32_t nid, FuncBind
         address = it != kernel.export_nids_by_lib.end() ? it->second : 0;
     } else if (const auto it = kernel.export_nids.find(nid); it != kernel.export_nids.end() && !kernel.export_nid_owners.contains(nid))
         address = it->second;
-    write_stub(Ptr<uint32_t>(import.entry_address).get(mem), nid, address);
+    write_stub(Ptr<uint32_t>(import.entry_address).get(mem), import.library_nid, nid, address);
     kernel.invalidate_jit_cache(import.entry_address, 3 * sizeof(uint32_t));
 }
 
@@ -233,7 +229,7 @@ static bool load_func_imports(const ImportEntry &import, const SegmentInfosForRe
         }
 
         uint32_t *const stub = entry.get(mem);
-        write_stub(stub, nid, 0);
+        write_stub(stub, import.library_nid, nid, 0);
         if (stub[3]) { // if function's associated reftable exists
             void *references;
             uint32_t reloc_size;
@@ -289,7 +285,7 @@ static void link_imports(KernelState &kernel, MemState &mem, const KernelModule 
                     break;
                 }
             }
-            write_stub(Ptr<uint32_t>(stub_address).get(mem), nid, 0);
+            write_stub(Ptr<uint32_t>(stub_address).get(mem), import.library_nid, nid, 0);
             kernel.invalidate_jit_cache(stub_address, 3 * sizeof(uint32_t));
         }
     }
@@ -402,10 +398,10 @@ static void link_unlinked_imports(KernelState &kernel, MemState &mem, const Expo
         for (auto it = range.first; it != range.second; ++it) {
             FuncBindingInfo &import = it->second;
             uint32_t *const stub = Ptr<uint32_t>(import.entry_address).get(mem);
-            if (import.library_nid != entry.library_nid || import.version > entry.version || !is_unlinked(stub) || !same_name(mem, import.library_name, entry.library_name))
+            if (import.library_nid != entry.library_nid || import.version > entry.version || !is_hle_stub(stub) || !same_name(mem, import.library_name, entry.library_name))
                 continue;
             import.library = &library;
-            write_stub(stub, nids[i], entries[i].address());
+            write_stub(stub, entry.library_nid, nids[i], entries[i].address());
             kernel.invalidate_jit_cache(import.entry_address, 3 * sizeof(uint32_t));
         }
     }

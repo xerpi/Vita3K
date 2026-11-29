@@ -392,10 +392,15 @@ std::optional<uint32_t> ThreadState::run_guest(std::unique_lock<std::mutex> &loc
         // the abort handler, then the debugger's hold
         switch (exit.kind) {
         case GuestExit::Kind::import:
-            cpu->write_call_result(kernel.call_import(*cpu, exit.value, id));
+        case GuestExit::Kind::syscall: {
+            const CallResult result = kernel.call_import(*cpu, exit.value, id);
+            cpu->write_call_result(result);
+            if (exit.kind == GuestExit::Kind::syscall)
+                cpu->clobber_scratch_registers(result);
             cpu->clear_exclusive();
             after_kernel_call = true;
             break;
+        }
         case GuestExit::Kind::stopped:
             after_kernel_call = false;
             break;
