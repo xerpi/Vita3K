@@ -24,6 +24,7 @@ endif()
 if(NOT ANDROID)
 	add_executable(
 		mem-tests
+		tests/access_violation_tests.cpp
 		tests/allocator_tests.cpp
 	)
 

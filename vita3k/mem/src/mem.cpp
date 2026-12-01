@@ -353,7 +353,8 @@ bool handle_access_violation(MemState &state, uint8_t *addr, bool write) noexcep
         vaddr = static_cast<Address>(fault_addr - memory_addr);
     }
 
-    if (!is_valid_addr(state, vaddr)) {
+    // A fault in the null pages isn't taken, so they stay inaccessible
+    if (!is_valid_addr_len(state, vaddr, 1)) {
         return false;
     }
     if (LOG_PROTECT) {
@@ -363,7 +364,7 @@ bool handle_access_violation(MemState &state, uint8_t *addr, bool write) noexcep
     {
         const std::lock_guard<std::mutex> pages_lock(state.protected_pages_mutex);
         const Address page = align_down(vaddr, state.host_page_size);
-        if (page != 0 && !state.protected_pages.contains(page))
+        if (!state.protected_pages.contains(page))
             return true;
     }
 
