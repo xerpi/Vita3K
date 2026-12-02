@@ -17,16 +17,12 @@
 
 #include "SceSysmemForDriver.h"
 #include "SceSysmem.h"
-#include <modules/sysmem_state.h>
 
 #include <kernel/state.h>
 #include <mem/functions.h>
-#include <util/align.h>
 
 #include <util/log.h>
 
-#include <algorithm>
-#include <bit>
 #include <cstring>
 
 EXPORT(int, ksceGUIDClose) {
@@ -73,95 +69,6 @@ EXPORT(int, ksceKernelAllocHeapMemoryWithOption) {
     return UNIMPLEMENTED();
 }
 
-// A range of user addresses that blocks of some types are placed in
-struct Partition {
-    Address base;
-    SceSize size;
-};
-
-// The user partitions, with the game's part of CDRAM
-constexpr Partition USER_CDRAM_PARTITION = { 0x61000000, 0x07000000 };
-constexpr Partition USER_CDIALOG_NC_PARTITION = { 0x68000000, 0x08000000 };
-constexpr Partition USER_UNCACHE_PARTITION = { 0x70000000, 0x10000000 };
-constexpr Partition USER_IO_PARTITION = { 0x80000000, 0x01000000 };
-constexpr Partition USER_MAIN_PARTITION = { 0x81000000, 0x4F000000 };
-constexpr Partition USER_CDIALOG_PARTITION = { 0xD0000000, 0x10000000 };
-
-// Where blocks of a type go and which part their pages come from
-struct MemBlockKind {
-    SceKernelMemBlockType type;
-    Partition partition;
-    PhyMemPart part;
-};
-
-constexpr MemBlockKind KINDS[] = {
-    { SCE_KERNEL_MEMBLOCK_TYPE_USER_CDRAM_L1WBWA_RW, USER_CDRAM_PARTITION, PhyMemPart::GameCdram },
-    { SCE_KERNEL_MEMBLOCK_TYPE_USER_CDRAM_R, USER_CDRAM_PARTITION, PhyMemPart::GameCdram },
-    { SCE_KERNEL_MEMBLOCK_TYPE_USER_CDRAM_RW, USER_CDRAM_PARTITION, PhyMemPart::GameCdram },
-    { SCE_KERNEL_MEMBLOCK_TYPE_USER_MAIN_DEVICE_RW, USER_IO_PARTITION, PhyMemPart::Game },
-    { SCE_KERNEL_MEMBLOCK_TYPE_USER_MAIN_R, USER_MAIN_PARTITION, PhyMemPart::Game },
-    { SCE_KERNEL_MEMBLOCK_TYPE_USER_RX, USER_MAIN_PARTITION, PhyMemPart::Game },
-    { SCE_KERNEL_MEMBLOCK_TYPE_USER_RW, USER_MAIN_PARTITION, PhyMemPart::Game },
-    { SCE_KERNEL_MEMBLOCK_TYPE_USER_RW_UNCACHE, USER_UNCACHE_PARTITION, PhyMemPart::Game },
-    { SCE_KERNEL_MEMBLOCK_TYPE_USER_MAIN_GAME_RW, USER_MAIN_PARTITION, PhyMemPart::Game },
-    { SCE_KERNEL_MEMBLOCK_TYPE_USER_MAIN_PHYCONT_RW, USER_MAIN_PARTITION, PhyMemPart::PhyCont },
-    { SCE_KERNEL_MEMBLOCK_TYPE_USER_MAIN_PHYCONT_NC_RW, USER_UNCACHE_PARTITION, PhyMemPart::PhyCont },
-    { SCE_KERNEL_MEMBLOCK_TYPE_USER_MAIN_CDIALOG_RW, USER_MAIN_PARTITION, PhyMemPart::GameCDialog },
-    { SCE_KERNEL_MEMBLOCK_TYPE_USER_MAIN_CDIALOG_NC_RW, USER_UNCACHE_PARTITION, PhyMemPart::GameCDialog },
-    { SCE_KERNEL_MEMBLOCK_TYPE_USER_CDIALOG_RO_UNCACHE, USER_CDIALOG_NC_PARTITION, PhyMemPart::GameCDialog },
-    { SCE_KERNEL_MEMBLOCK_TYPE_USER_CDIALOG_RW_UNCACHE, USER_CDIALOG_NC_PARTITION, PhyMemPart::GameCDialog },
-    { SCE_KERNEL_MEMBLOCK_TYPE_USER_CDIALOG_RO, USER_CDIALOG_PARTITION, PhyMemPart::GameCDialog },
-    { SCE_KERNEL_MEMBLOCK_TYPE_USER_CDIALOG_RW, USER_CDIALOG_PARTITION, PhyMemPart::GameCDialog },
-};
-
-// Returns where blocks of the type go. Kernel types go to main memory.
-static MemBlockKind kind_of(SceKernelMemBlockType type) {
-    const auto kind = std::ranges::find(KINDS, type, &MemBlockKind::type);
-    return kind != std::end(KINDS) ? *kind : MemBlockKind{ type, USER_MAIN_PARTITION, PhyMemPart::Game };
-}
-
-// Returns the bytes a block takes from its part. A PHYCONT block takes a power of two below 1 MiB
-// and whole MiB from there.
-static uint64_t charge_of(SceSize size, bool phycont) {
-    if (!phycont)
-        return size;
-    return size < MiB(1) ? std::bit_ceil(size) : align(static_cast<uint64_t>(size), MiB(1));
-}
-
-// Returns the base alignment of a block. CDRAM only takes its granule or the asked alignment.
-static SceSize placement_alignment(PhyMemPart part, SceSize size, SceSize asked) {
-    if (part == PhyMemPart::GameCdram)
-        return std::max(asked, MEMBLOCK_CDRAM_MIN_ALIGNMENT);
-    const SceSize alignment = std::max({ std::min<SceSize>(std::bit_floor(size), MiB(1)), asked, MEMBLOCK_MIN_ALIGNMENT });
-    return std::min<SceSize>(alignment, MiB(16));
-}
-
-SceSize part_free(EmuEnvState &emuenv, const SysmemState &state, PhyMemPart part) {
-    // The game's part size comes from its param.sfo
-    constexpr SceSize SIZES[] = { 0, MiB(26), MiB(112), MiB(9) };
-    const SceSize size = part == PhyMemPart::Game ? get_max_user_memory(emuenv) : SIZES[static_cast<size_t>(part)];
-    const SceSize used = state.part_used[static_cast<size_t>(part)];
-    return used < size ? size - used : 0;
-}
-
-SceKernelMemBlockInfo MemBlock::info() const {
-    SceKernelMemBlockInfo info{};
-    info.size = sizeof(info);
-    info.mappedBase = Ptr<void>(vbase);
-    info.mappedSize = size;
-    // The normal memory type bits of the memory attributes, and an app's read and write access
-    info.memoryType = ((type & MEMBLOCK_TYPE_MEMORY_ATTR_MASK) >> MEMBLOCK_TYPE_MEMORY_ATTR_SHIFT) & SCE_KERNEL_MEMORY_TYPE_NORMAL;
-    info.access = ((type & MEMBLOCK_TYPE_USER_ACCESS_MASK) >> MEMBLOCK_TYPE_USER_ACCESS_SHIFT) & (SCE_KERNEL_MEMORY_ACCESS_R | SCE_KERNEL_MEMORY_ACCESS_W);
-    info.type = type;
-    return info;
-}
-
-SceUID add_block(KernelState &kernel, SysmemState &state, const MemBlockRef &block) {
-    state.blocks.emplace(block->vbase, block);
-    state.part_used[static_cast<size_t>(kind_of(block->type).part)] += charge_of(block->size, block->phycont);
-    return kernel.objects.add(block, kernel.get_next_uid());
-}
-
 SceInt32 find_block(KernelState &kernel, SceUID uid, MemBlockRef &block) {
     block = kernel.objects.find<MemBlock>(uid);
     if (block)
@@ -172,48 +79,12 @@ SceInt32 find_block(KernelState &kernel, SceUID uid, MemBlockRef &block) {
 }
 
 EXPORT(SceUID, ksceKernelAllocMemBlock, const char *name, SceKernelMemBlockType type, SceSize size, SceKernelAllocMemBlockOptKernel *opt) {
-    if (!name || !size) {
-        return RET_ERROR(SCE_KERNEL_ERROR_INVALID_ARGUMENT);
-    }
-
-    SceSize asked_alignment = 0;
-    Address vbase = 0;
-    bool phycont = false;
-    if (opt) {
-        constexpr SceUInt32 IMPLEMENTED_ATTRS = SCE_KERNEL_ALLOC_MEMBLOCK_ATTR_HAS_VBASE | SCE_KERNEL_ALLOC_MEMBLOCK_ATTR_HAS_ALIGNMENT | SCE_KERNEL_ALLOC_MEMBLOCK_ATTR_PHYCONT;
-        if (const SceUInt32 ignored = opt->attr & ~IMPLEMENTED_ATTRS)
-            LOG_WARN("ksceKernelAllocMemBlock: ignoring attributes {} of block {}", log_hex(ignored), name);
-        if (opt->attr & SCE_KERNEL_ALLOC_MEMBLOCK_ATTR_HAS_VBASE)
-            vbase = opt->vbase.address();
-        if (opt->attr & SCE_KERNEL_ALLOC_MEMBLOCK_ATTR_HAS_ALIGNMENT) {
-            if (opt->alignment & (opt->alignment - 1))
-                return RET_ERROR(SCE_KERNEL_ERROR_INVALID_ARGUMENT);
-            asked_alignment = opt->alignment;
-        }
-        phycont = opt->attr & SCE_KERNEL_ALLOC_MEMBLOCK_ATTR_PHYCONT;
-    }
-
-    const MemBlockKind kind = kind_of(type);
-    const Partition &partition = kind.partition;
-    const SceSize alignment = placement_alignment(kind.part, size, asked_alignment);
-    const SceInt32 part_error = kind.part == PhyMemPart::GameCdram ? SCE_KERNEL_ERROR_NO_FREE_PHYSICAL_PAGE_CDRAM : SCE_KERNEL_ERROR_NO_FREE_PHYSICAL_PAGE;
-
     const auto state = emuenv.kernel.obj_store.get<SysmemState>();
     const auto guard = std::lock_guard<std::mutex>(state->mutex);
-
-    // CDRAM takes its pages before its address, the other parts place the address first. A size
-    // whose aligned end wraps passes the 32-bit fit test, so its pages run out.
-    if (charge_of(size, phycont) > part_free(emuenv, *state, kind.part)) {
-        const bool wraps = static_cast<SceSize>(size + alignment - 1) < size;
-        if (vbase || kind.part == PhyMemPart::GameCdram || wraps || find_free(emuenv.mem, partition.base, partition.base + partition.size, size, alignment))
-            return RET_ERROR(part_error);
-    }
-
-    const Address base = vbase ? try_alloc_at(emuenv.mem, vbase, size, name) : alloc_first_fit(emuenv.mem, partition.base, partition.base + partition.size, size, alignment, name);
-    if (!base)
-        return RET_ERROR(SCE_KERNEL_ERROR_PARTITION_NO_VIRTUAL_ADDRESS);
-
-    return add_block(emuenv.kernel, *state, MemBlockRef::make(name, type, base, size, phycont));
+    MemBlockRef block;
+    if (const SceInt32 error = alloc_block(emuenv.mem, *state, name, type, size, opt, block))
+        return RET_ERROR(error);
+    return emuenv.kernel.objects.add(block, emuenv.kernel.get_next_uid());
 }
 
 EXPORT(int, ksceKernelAllocMemBlockWithInfo) {
@@ -310,9 +181,7 @@ EXPORT(int, ksceKernelFreeMemBlock, SceUID uid) {
     if (block->pins)
         return RET_ERROR(SCE_KERNEL_ERROR_BLOCK_IN_USE);
 
-    state->blocks.erase(block->vbase);
-    free(emuenv.mem, block->vbase);
-    state->part_used[static_cast<size_t>(kind_of(block->type).part)] -= charge_of(block->size, block->phycont);
+    free_block(emuenv.mem, *state, block);
     return SCE_KERNEL_OK;
 }
 

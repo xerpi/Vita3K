@@ -30,6 +30,9 @@ struct KernelState;
 
 void init_libraries(EmuEnvState &emuenv);
 void init_exported_vars(EmuEnvState &emuenv);
+// Sets the game's memory size from its param.sfo and makes the shell's font blocks, which libpvf and
+// WebKit open by name before an app starts
+void init_process_memory(EmuEnvState &emuenv);
 CallResult call_import(EmuEnvState &emuenv, CPUState &cpu, uint32_t nid, SceUID thread_id);
 
 // Returns true if the NID has an HLE (C++) implementation in nids.inc.

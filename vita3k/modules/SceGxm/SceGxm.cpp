@@ -18,8 +18,8 @@
 #include "SceGxm.h"
 #include "../SceProcessmgr/SceProcessmgr.h"
 
+#include <kernel/sysmem_state.h>
 #include <modules/module_parent.h>
-#include <modules/sysmem_state.h>
 
 #include <algorithm>
 #include <array>

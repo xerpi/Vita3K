@@ -20,9 +20,10 @@
 
 #include <emuenv/state.h>
 #include <kernel/state.h>
+#include <kernel/sysmem_state.h>
 #include <kernel/types.h>
 #include <mem/functions.h>
-#include <modules/sysmem_state.h>
+#include <modules/module_parent.h>
 
 #include <packages/sfo.h>
 
@@ -339,9 +340,9 @@ EXPORT(int, sceKernelGetFreeMemorySize, Ptr<SceKernelFreeMemorySizeInfo> out) {
     const auto guard = std::lock_guard<std::mutex>(state->mutex);
     // Whole MiB of each part, and main keeps 2 MiB back
     constexpr SceSize MIB_MASK = ~(MiB(1) - 1);
-    info.size_user = static_cast<int>((part_free(emuenv, *state, PhyMemPart::Game) & MIB_MASK) - MiB(2));
-    info.size_cdram = static_cast<int>(part_free(emuenv, *state, PhyMemPart::GameCdram) & MIB_MASK);
-    info.size_phycont = static_cast<int>(part_free(emuenv, *state, PhyMemPart::PhyCont) & MIB_MASK);
+    info.size_user = static_cast<int>((state->part_free(PhyMemPart::Game) & MIB_MASK) - MiB(2));
+    info.size_cdram = static_cast<int>(state->part_free(PhyMemPart::GameCdram) & MIB_MASK);
+    info.size_phycont = static_cast<int>(state->part_free(PhyMemPart::PhyCont) & MIB_MASK);
     // The caller's size word stays as it is
     copy_to_guest(emuenv.mem, out.address() + sizeof(SceSize), reinterpret_cast<const uint8_t *>(&info) + sizeof(SceSize), sizeof(info) - sizeof(SceSize));
 
@@ -422,15 +423,15 @@ EXPORT(bool, sceKernelIsPSVitaTV) {
     return emuenv.cfg.current_config.pstv_mode;
 }
 
-void create_system_font_blocks(EmuEnvState &emuenv) {
+void init_process_memory(EmuEnvState &emuenv) {
+    const auto state = emuenv.kernel.obj_store.get<SysmemState>();
+    const std::lock_guard<std::mutex> guard(state->mutex);
+    state->part_sizes[static_cast<size_t>(PhyMemPart::Game)] = get_max_user_memory(emuenv);
+
     constexpr std::array<std::pair<const char *, const char *>, 2> fonts = { {
         { "SceSysDefaultLtnFont", "ltn0.pvf" },
         { "SceSysDefaultJpnFont", "jpn0.pvf" },
     } };
-
-    const auto state = emuenv.kernel.obj_store.get<SysmemState>();
-    const std::lock_guard<std::mutex> guard(state->mutex);
-
     for (const auto &[name, file] : fonts) {
         std::vector<uint8_t> data;
         if (!fs_utils::read_data(emuenv.vita_fs_path / "sa0/data/font/pvf" / file, data) || data.empty()) {
