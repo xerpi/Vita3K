@@ -71,6 +71,14 @@ struct SysmemState {
         const MemBlockRef &block = std::prev(it)->second;
         return addr - block->vbase < block->size ? block : nullptr;
     }
+
+    // Returns the block at addr of exactly size bytes, or null.
+    MemBlockRef find_exact(Address addr, SceSize size) const {
+        const auto it = blocks.find(addr);
+        if (it == blocks.end() || it->second->size != size)
+            return nullptr;
+        return it->second;
+    }
 };
 
 // The shell keeps these fonts in shared blocks that libpvf and WebKit open by name before an app starts.
