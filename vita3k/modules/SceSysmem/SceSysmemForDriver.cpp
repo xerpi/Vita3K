@@ -299,6 +299,9 @@ EXPORT(int, ksceKernelFreeMemBlock, SceUID uid) {
     // Another thread freed it first
     if (!emuenv.kernel.objects.remove<MemBlock>(uid, thread_id))
         return RET_ERROR(SCE_KERNEL_ERROR_INVALID_UID);
+    // The UID is gone anyway, and the pinned block keeps its pages and range
+    if (block->pins)
+        return RET_ERROR(SCE_KERNEL_ERROR_BLOCK_IN_USE);
 
     state->blocks.erase(block->vbase);
     free(emuenv.mem, block->vbase);
@@ -419,8 +422,15 @@ EXPORT(int, ksceKernelMapUserBlock) {
     return UNIMPLEMENTED();
 }
 
-EXPORT(int, ksceKernelMemBlockDecRefCounterAndReleaseUid) {
-    return UNIMPLEMENTED();
+EXPORT(int, ksceKernelMemBlockDecRefCounterAndReleaseUid, SceUID uid) {
+    MemBlockRef block;
+    if (const SceInt32 error = find_block(emuenv.kernel, uid, block))
+        return RET_ERROR(error);
+    const auto state = emuenv.kernel.obj_store.get<SysmemState>();
+    const auto guard = std::lock_guard<std::mutex>(state->mutex);
+    if (const SceInt32 error = block->unpin())
+        return RET_ERROR(error);
+    return SCE_KERNEL_OK;
 }
 
 EXPORT(int, ksceKernelMemBlockGetInfoEx) {
@@ -435,8 +445,14 @@ EXPORT(int, ksceKernelMemBlockGetSomeSize) {
     return UNIMPLEMENTED();
 }
 
-EXPORT(int, ksceKernelMemBlockIncRefCounterAndReleaseUid) {
-    return UNIMPLEMENTED();
+EXPORT(int, ksceKernelMemBlockIncRefCounterAndReleaseUid, SceUID uid) {
+    MemBlockRef block;
+    if (const SceInt32 error = find_block(emuenv.kernel, uid, block))
+        return RET_ERROR(error);
+    const auto state = emuenv.kernel.obj_store.get<SysmemState>();
+    const auto guard = std::lock_guard<std::mutex>(state->mutex);
+    block->pin();
+    return SCE_KERNEL_OK;
 }
 
 EXPORT(int, ksceKernelMemBlockRelease) {

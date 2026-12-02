@@ -269,6 +269,9 @@ EXPORT(SceUID, sceKernelFindMemBlockByAddr, Address addr, uint32_t size) {
         return RET_ERROR(SCE_KERNEL_ERROR_ERROR);
     if (!visible(block->type))
         return RET_ERROR(SCE_KERNEL_ERROR_INVALID_ARGUMENT);
+    // A block freed while pinned has lost its UID
+    if (!emuenv.kernel.objects.find(block->uid))
+        return RET_ERROR(SCE_KERNEL_ERROR_INVALID_UID);
     return block->uid;
 }
 
