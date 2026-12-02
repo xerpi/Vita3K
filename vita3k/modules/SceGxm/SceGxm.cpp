@@ -3067,6 +3067,39 @@ EXPORT(int, sceGxmIsDebugVersion) {
     return UNIMPLEMENTED();
 }
 
+// Pins the memory block that holds addr, if any, so a free leaves its pages while the GPU maps them
+static void pin_block_at(EmuEnvState &emuenv, Address addr) {
+    const auto state = emuenv.kernel.obj_store.get<SysmemState>();
+    const std::lock_guard<std::mutex> guard(state->mutex);
+    if (const MemBlockRef block = state->find_containing(addr))
+        block->pin();
+}
+
+// Unpins the memory block that holds addr, if any
+static void unpin_block_at(EmuEnvState &emuenv, Address addr) {
+    const auto state = emuenv.kernel.obj_store.get<SysmemState>();
+    const std::lock_guard<std::mutex> guard(state->mutex);
+    if (const MemBlockRef block = state->find_containing(addr))
+        block->unpin();
+}
+
+// Ends the GPU mapping of the size bytes at base
+static void unmap_memory(EmuEnvState &emuenv, Address base, uint32_t size) {
+    // A write to each page runs the trap callbacks of the range, which mark cached textures and surfaces dirty
+    for (uint32_t offset = 0; offset < size; offset += KiB(4)) {
+        // A pinned block keeps its pages, but a range in no block may have been freed
+        if (!is_valid_addr(emuenv.mem, base + offset))
+            continue;
+        volatile uint8_t *const addr = Ptr<uint8_t>(base + offset).get(emuenv.mem);
+        *addr = *addr;
+    }
+
+    if (emuenv.renderer->features.enable_memory_mapping && size > 0)
+        renderer::send_single_command(*emuenv.renderer, nullptr, renderer::CommandOpcode::MemoryUnmap, true, base);
+
+    unpin_block_at(emuenv, base);
+}
+
 EXPORT(int, sceGxmMapFragmentUsseMemory, Ptr<void> base, uint32_t size, uint32_t *offset) {
     TRACY_FUNC(sceGxmMapFragmentUsseMemory, base, size, offset);
     STUBBED("always return success");
@@ -3078,6 +3111,8 @@ EXPORT(int, sceGxmMapFragmentUsseMemory, Ptr<void> base, uint32_t size, uint32_t
     // TODO What should this be?
     *offset = base.address();
 
+    emuenv.gxm.fragment_usse_mappings.insert(base.address());
+    pin_block_at(emuenv, base.address());
     return 0;
 }
 
@@ -3127,6 +3162,7 @@ EXPORT(int, sceGxmMapMemory, Ptr<void> base, uint32_t size, uint32_t attribs) {
             }
         }
         gxm.memory_mapped_regions.emplace(aligned_base, MemoryMapInfo{ aligned_base, size, attribs });
+        pin_block_at(emuenv, aligned_base);
 
         // little big planet maps regions of size 0
         if (emuenv.renderer->features.enable_memory_mapping && size > 0)
@@ -3149,6 +3185,8 @@ EXPORT(int, sceGxmMapVertexUsseMemory, Ptr<void> base, uint32_t size, uint32_t *
     // TODO What should this be?
     *offset = base.address();
 
+    emuenv.gxm.vertex_usse_mappings.insert(base.address());
+    pin_block_at(emuenv, base.address());
     return 0;
 }
 
@@ -5125,6 +5163,16 @@ EXPORT(int, sceGxmTerminate) {
         emuenv.gxm.display_host_thread.join();
     // The display queue thread is dormant once the host thread that ran it was joined
     emuenv.kernel.get_thread(emuenv.gxm.display_queue_thread)->remove();
+    // The mappings end, so their blocks can be freed
+    for (const auto &[base, info] : emuenv.gxm.memory_mapped_regions)
+        unmap_memory(emuenv, base, info.size);
+    emuenv.gxm.memory_mapped_regions.clear();
+    for (const Address base : emuenv.gxm.vertex_usse_mappings)
+        unpin_block_at(emuenv, base);
+    emuenv.gxm.vertex_usse_mappings.clear();
+    for (const Address base : emuenv.gxm.fragment_usse_mappings)
+        unpin_block_at(emuenv, base);
+    emuenv.gxm.fragment_usse_mappings.clear();
     return 0;
 }
 
@@ -5893,12 +5941,17 @@ EXPORT(int, sceGxmTransferFinish) {
     return 0;
 }
 
-EXPORT(int, sceGxmUnmapFragmentUsseMemory, void *base) {
+EXPORT(int, sceGxmUnmapFragmentUsseMemory, Ptr<void> base) {
     TRACY_FUNC(sceGxmUnmapFragmentUsseMemory, base);
     if (!base) {
         return RET_ERROR(SCE_GXM_ERROR_INVALID_POINTER);
     }
 
+    const auto it = emuenv.gxm.fragment_usse_mappings.find(base.address());
+    if (it == emuenv.gxm.fragment_usse_mappings.end())
+        return RET_ERROR(SCE_GXM_ERROR_DRIVER);
+    emuenv.gxm.fragment_usse_mappings.erase(it);
+    unpin_block_at(emuenv, base.address());
     return 0;
 }
 
@@ -5919,28 +5972,22 @@ EXPORT(int, sceGxmUnmapMemory, Ptr<void> base) {
         return RET_ERROR(SCE_GXM_ERROR_INVALID_POINTER);
     }
 
-    // this memory range may contain trapped region, so untrap everything to make sure
-    // we don't run into issues later
-    // TODO: call a mem function to invalidate the range instead
-    uint8_t *addr_start = base.cast<uint8_t>().get(emuenv.mem);
-    for (volatile uint8_t *addr = addr_start; addr < addr_start + ite->second.size; addr += emuenv.mem.host_page_size) {
-        // this should cause a read and a write
-        *addr = *addr;
-    }
-
-    if (emuenv.renderer->features.enable_memory_mapping && ite->second.size > 0)
-        renderer::send_single_command(*emuenv.renderer, nullptr, renderer::CommandOpcode::MemoryUnmap, true, aligned_base);
-
+    unmap_memory(emuenv, aligned_base, ite->second.size);
     emuenv.gxm.memory_mapped_regions.erase(ite);
     return 0;
 }
 
-EXPORT(int, sceGxmUnmapVertexUsseMemory, void *base) {
+EXPORT(int, sceGxmUnmapVertexUsseMemory, Ptr<void> base) {
     TRACY_FUNC(sceGxmUnmapVertexUsseMemory, base);
     if (!base) {
         return RET_ERROR(SCE_GXM_ERROR_INVALID_POINTER);
     }
 
+    const auto it = emuenv.gxm.vertex_usse_mappings.find(base.address());
+    if (it == emuenv.gxm.vertex_usse_mappings.end())
+        return RET_ERROR(SCE_GXM_ERROR_DRIVER);
+    emuenv.gxm.vertex_usse_mappings.erase(it);
+    unpin_block_at(emuenv, base.address());
     return 0;
 }
 

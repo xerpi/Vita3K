@@ -23,6 +23,7 @@
 
 #include <map>
 #include <mutex>
+#include <set>
 #include <thread>
 #include <unordered_map>
 #include <unordered_set>
@@ -75,6 +76,9 @@ struct GxmState {
     std::unordered_set<SceGxmSyncObject *> sync_objects;
 
     std::map<Address, MemoryMapInfo> memory_mapped_regions;
+    // The bases of the USSE mappings
+    std::multiset<Address> vertex_usse_mappings;
+    std::multiset<Address> fragment_usse_mappings;
     std::mutex callback_lock;
     std::unordered_map<SceGxmContext *, Address> immediate_contexts;
     Address last_immediate_context = 0;
@@ -91,6 +95,8 @@ struct GxmState {
         }
 
         memory_mapped_regions.clear();
+        vertex_usse_mappings.clear();
+        fragment_usse_mappings.clear();
         display_queue.reset();
         display_queue_closed = false;
         params = {};
