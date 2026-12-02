@@ -64,11 +64,6 @@ struct GxmState {
     SceUID display_queue_thread;
     std::thread display_host_thread;
 
-    // global timestamp used by sync objects
-    std::atomic<uint32_t> global_timestamp{ 1 };
-    // last display operation, as given by the global timestamp
-    uint32_t last_display_global = 0;
-
     Ptr<uint32_t> notification_region;
 
     std::mutex sync_objects_mutex;
@@ -95,8 +90,6 @@ struct GxmState {
         display_queue_closed = false;
         params = {};
         display_queue_thread = 0;
-        global_timestamp = 1;
-        last_display_global = 0;
         notification_region = Ptr<uint32_t>(0);
         immediate_contexts.clear();
         last_immediate_context = 0;
