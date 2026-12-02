@@ -91,8 +91,8 @@ static SceSize placement_alignment(PhyMemPart part, SceSize size, SceSize asked)
 SceKernelMemBlockInfo MemBlock::info() const {
     SceKernelMemBlockInfo info{};
     info.size = sizeof(info);
-    info.mappedBase = Ptr<void>(vbase);
-    info.mappedSize = size;
+    info.mappedBase = Ptr<void>(vbase + extra_low);
+    info.mappedSize = size - extra_low;
     // The normal memory type bits of the memory attributes, and an app's read and write access
     info.memoryType = ((type & MEMBLOCK_TYPE_MEMORY_ATTR_MASK) >> MEMBLOCK_TYPE_MEMORY_ATTR_SHIFT) & SCE_KERNEL_MEMORY_TYPE_NORMAL;
     info.access = ((type & MEMBLOCK_TYPE_USER_ACCESS_MASK) >> MEMBLOCK_TYPE_USER_ACCESS_SHIFT) & (SCE_KERNEL_MEMORY_ACCESS_R | SCE_KERNEL_MEMORY_ACCESS_W);
@@ -103,12 +103,34 @@ SceKernelMemBlockInfo MemBlock::info() const {
 // Adds the block to the blocks and takes its pages from its part
 static void insert_block(SysmemState &state, const MemBlockRef &block) {
     state.blocks.emplace(block->vbase, block);
-    state.part_used[static_cast<size_t>(kind_of(block->type).part)] += charge_of(block->size, block->phycont);
+    state.part_used[static_cast<size_t>(kind_of(block->type).part)] += charge_of(block->size - block->extra_low, block->phycont);
 }
 
 SceUID add_block(KernelState &kernel, SysmemState &state, const MemBlockRef &block) {
     insert_block(state, block);
     return kernel.objects.add(block, kernel.get_next_uid());
+}
+
+// Returns the lowest address in the partition of size free bytes at the alignment. The page map
+// sees the start of a block that has no pages as free, so the blocks are checked too.
+static Address find_place(const MemState &mem, const SysmemState &state, const Partition &partition, SceSize size, SceSize alignment) {
+    const Address end = partition.base + partition.size;
+    Address start = partition.base;
+    while (const Address base = find_free(mem, start, end, size, alignment)) {
+        // The last block that starts below the end of the range is the only one that can overlap it
+        const auto next = state.blocks.lower_bound(base + size);
+        if (next == state.blocks.begin())
+            return base;
+        const MemBlock &below = *std::prev(next)->second;
+        const uint64_t below_end = uint64_t(below.vbase) + below.size;
+        if (below_end <= base)
+            return base;
+        const uint64_t next_start = partition.base + align(below_end - partition.base, uint64_t(alignment));
+        if (next_start >= end)
+            return 0;
+        start = static_cast<Address>(next_start);
+    }
+    return 0;
 }
 
 SceInt32 alloc_block(MemState &mem, SysmemState &state, const char *name, SceKernelMemBlockType type, SceSize size, const SceKernelAllocMemBlockOptKernel *opt, MemBlockRef &block) {
@@ -118,8 +140,9 @@ SceInt32 alloc_block(MemState &mem, SysmemState &state, const char *name, SceKer
     SceSize asked_alignment = 0;
     Address vbase = 0;
     bool phycont = false;
+    SceSize extra_low = 0;
     if (opt) {
-        constexpr SceUInt32 IMPLEMENTED_ATTRS = SCE_KERNEL_ALLOC_MEMBLOCK_ATTR_HAS_VBASE | SCE_KERNEL_ALLOC_MEMBLOCK_ATTR_HAS_ALIGNMENT | SCE_KERNEL_ALLOC_MEMBLOCK_ATTR_PHYCONT;
+        constexpr SceUInt32 IMPLEMENTED_ATTRS = SCE_KERNEL_ALLOC_MEMBLOCK_ATTR_HAS_VBASE | SCE_KERNEL_ALLOC_MEMBLOCK_ATTR_HAS_ALIGNMENT | SCE_KERNEL_ALLOC_MEMBLOCK_ATTR_HAS_EXTRA_LOW | SCE_KERNEL_ALLOC_MEMBLOCK_ATTR_PHYCONT;
         if (const SceUInt32 ignored = opt->attr & ~IMPLEMENTED_ATTRS)
             LOG_WARN("ksceKernelAllocMemBlock: ignoring attributes {} of block {}", log_hex(ignored), name);
         if (opt->attr & SCE_KERNEL_ALLOC_MEMBLOCK_ATTR_HAS_VBASE)
@@ -128,6 +151,11 @@ SceInt32 alloc_block(MemState &mem, SysmemState &state, const char *name, SceKer
             if (opt->alignment & (opt->alignment - 1))
                 return SCE_KERNEL_ERROR_INVALID_ARGUMENT;
             asked_alignment = opt->alignment;
+        }
+        if (opt->attr & SCE_KERNEL_ALLOC_MEMBLOCK_ATTR_HAS_EXTRA_LOW) {
+            if (opt->extraLow % MEMBLOCK_MIN_ALIGNMENT || opt->extraLow == 0 || opt->extraLow >= MiB(16) || opt->extraLow >= size)
+                return SCE_KERNEL_ERROR_INVALID_ARGUMENT;
+            extra_low = opt->extraLow;
         }
         phycont = opt->attr & SCE_KERNEL_ALLOC_MEMBLOCK_ATTR_PHYCONT;
     }
@@ -139,23 +167,41 @@ SceInt32 alloc_block(MemState &mem, SysmemState &state, const char *name, SceKer
 
     // CDRAM takes its pages before its address, the other parts place the address first. A size
     // whose aligned end wraps passes the 32-bit fit test, so its pages run out.
-    if (charge_of(size, phycont) > state.part_free(kind.part)) {
+    if (charge_of(size - extra_low, phycont) > state.part_free(kind.part)) {
         const bool wraps = static_cast<SceSize>(size + alignment - 1) < size;
         if (vbase || kind.part == PhyMemPart::GameCdram || wraps || find_free(mem, partition.base, partition.base + partition.size, size, alignment))
             return part_error;
     }
 
-    const Address base = vbase ? try_alloc_at(mem, vbase, size, name) : alloc_first_fit(mem, partition.base, partition.base + partition.size, size, alignment, name);
-    if (!base)
+    // Only the part after extra_low gets pages
+    const Address base = vbase ? vbase : find_place(mem, state, partition, size, alignment);
+    if (!base || !try_alloc_at(mem, base + extra_low, size - extra_low, name))
         return SCE_KERNEL_ERROR_PARTITION_NO_VIRTUAL_ADDRESS;
 
-    block = MemBlockRef::make(name, type, base, size, phycont);
+    block = MemBlockRef::make(name, type, base, size, phycont, extra_low);
     insert_block(state, block);
     return SCE_KERNEL_OK;
 }
 
 void free_block(MemState &mem, SysmemState &state, const MemBlockRef &block) {
     state.blocks.erase(block->vbase);
-    free(mem, block->vbase);
-    state.part_used[static_cast<size_t>(kind_of(block->type).part)] -= charge_of(block->size, block->phycont);
+    free(mem, block->vbase + block->extra_low);
+    state.part_used[static_cast<size_t>(kind_of(block->type).part)] -= charge_of(block->size - block->extra_low, block->phycont);
+}
+
+SceInt32 alloc_kernel_block(KernelState &kernel, MemState &mem, const char *name, SceKernelMemBlockType type, SceSize size, const SceKernelAllocMemBlockOptKernel *opt, MemBlockRef &block) {
+    SysmemState &state = *kernel.obj_store.get<SysmemState>();
+    const std::lock_guard<std::mutex> guard(state.mutex);
+    if (const SceInt32 error = alloc_block(mem, state, name, type, size, opt, block))
+        return error;
+    kernel.kernel_objects.add(block, kernel.get_next_uid());
+    return SCE_KERNEL_OK;
+}
+
+void free_kernel_block(KernelState &kernel, MemState &mem, const MemBlockRef &block) {
+    SysmemState &state = *kernel.obj_store.get<SysmemState>();
+    const std::lock_guard<std::mutex> guard(state.mutex);
+    kernel.kernel_objects.remove<MemBlock>(block->uid, 0);
+    if (!block->pins)
+        free_block(mem, state, block);
 }

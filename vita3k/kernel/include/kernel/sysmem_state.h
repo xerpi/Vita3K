@@ -120,12 +120,13 @@ enum class PhyMemPart : uint8_t {
 // A memory block that guest code refers to by UID
 class MemBlock final : public WithClass<MemBlock, DLink> {
 public:
-    MemBlock(const char *name, SceKernelMemBlockType type, Address vbase, SceSize size, bool phycont = false)
+    MemBlock(const char *name, SceKernelMemBlockType type, Address vbase, SceSize size, bool phycont = false, SceSize extra_low = 0)
         : WithClass(name)
         , type(type)
         , vbase(vbase)
         , size(size)
-        , phycont(phycont) {}
+        , phycont(phycont)
+        , extra_low(extra_low) {}
 
     // Returns what the info calls report.
     SceKernelMemBlockInfo info() const;
@@ -145,6 +146,8 @@ public:
     const SceSize size;
     // Allocated with the PHYCONT attribute, so its pages are physically contiguous
     const bool phycont;
+    // The bytes at the start of the block that have no pages, like the guard page below a stack
+    const SceSize extra_low;
     // The GPU mappings and kernel users that keep the block
     uint16_t pins = 0;
 };
@@ -201,3 +204,9 @@ SceInt32 alloc_block(MemState &mem, SysmemState &state, const char *name, SceKer
 SceUID add_block(KernelState &kernel, SysmemState &state, const MemBlockRef &block);
 // Takes the block out of the blocks and gives its pages back, with the state's mutex held.
 void free_block(MemState &mem, SysmemState &state, const MemBlockRef &block);
+
+// Allocates a block that the kernel owns, which no UID of the app reaches. Returns 0 and the block,
+// or the error.
+SceInt32 alloc_kernel_block(KernelState &kernel, MemState &mem, const char *name, SceKernelMemBlockType type, SceSize size, const SceKernelAllocMemBlockOptKernel *opt, MemBlockRef &block);
+// Frees a block that the kernel owns. A pinned block keeps its pages and range.
+void free_kernel_block(KernelState &kernel, MemState &mem, const MemBlockRef &block);
