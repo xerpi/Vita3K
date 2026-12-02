@@ -132,20 +132,32 @@ static bool takes_from_user(SceKernelMemBlockType type) {
     }
 }
 
-SceUID add_block(SysmemState &state, SceUID uid, const char *name, SceKernelMemBlockType type, Address base, SceSize size) {
-    const auto block = std::make_shared<KernelMemBlock>();
-    block->type = type;
-    block->mappedBase = Ptr<void>(base);
-    block->mappedSize = size;
-    block->size = sizeof(SceKernelMemBlockInfo);
-    // What the info calls report: the normal memory type bits of the memory attributes, and an app's
-    // read and write access
-    block->memoryType = ((type & MEMBLOCK_TYPE_MEMORY_ATTR_MASK) >> MEMBLOCK_TYPE_MEMORY_ATTR_SHIFT) & SCE_KERNEL_MEMORY_TYPE_NORMAL;
-    block->access = ((type & MEMBLOCK_TYPE_USER_ACCESS_MASK) >> MEMBLOCK_TYPE_USER_ACCESS_SHIFT) & (SCE_KERNEL_MEMORY_ACCESS_R | SCE_KERNEL_MEMORY_ACCESS_W);
-    std::strncpy(block->name, name, SCE_UID_NAMELEN);
-    state.blocks.emplace(uid, block);
+SceKernelMemBlockInfo MemBlock::info() const {
+    SceKernelMemBlockInfo info{};
+    info.size = sizeof(info);
+    info.mappedBase = Ptr<void>(vbase);
+    info.mappedSize = size;
+    // The normal memory type bits of the memory attributes, and an app's read and write access
+    info.memoryType = ((type & MEMBLOCK_TYPE_MEMORY_ATTR_MASK) >> MEMBLOCK_TYPE_MEMORY_ATTR_SHIFT) & SCE_KERNEL_MEMORY_TYPE_NORMAL;
+    info.access = ((type & MEMBLOCK_TYPE_USER_ACCESS_MASK) >> MEMBLOCK_TYPE_USER_ACCESS_SHIFT) & (SCE_KERNEL_MEMORY_ACCESS_R | SCE_KERNEL_MEMORY_ACCESS_W);
+    info.type = type;
+    return info;
+}
+
+SceUID add_block(KernelState &kernel, SysmemState &state, const char *name, SceKernelMemBlockType type, Address base, SceSize size) {
+    const MemBlockRef block = MemBlockRef::make(name, type, base, size);
+    state.blocks.emplace(base, block);
     count_block(state, type, size);
-    return uid;
+    return kernel.objects.add(block, kernel.get_next_uid());
+}
+
+SceInt32 find_block(KernelState &kernel, SceUID uid, MemBlockRef &block) {
+    block = kernel.objects.find<MemBlock>(uid);
+    if (block)
+        return 0;
+    if (kernel.objects.find(uid))
+        return SCE_KERNEL_ERROR_INVALID_UID_CLASS;
+    return SCE_KERNEL_ERROR_INVALID_UID;
 }
 
 EXPORT(SceUID, ksceKernelAllocMemBlock, const char *name, SceKernelMemBlockType type, SceSize size, SceKernelAllocMemBlockOptKernel *opt) {
@@ -194,7 +206,7 @@ EXPORT(SceUID, ksceKernelAllocMemBlock, const char *name, SceKernelMemBlockType 
         }
     }
 
-    return add_block(*state, emuenv.kernel.get_next_uid(), name, type, address.address(), size);
+    return add_block(emuenv.kernel, *state, name, type, address.address(), size);
 }
 
 EXPORT(int, ksceKernelAllocMemBlockWithInfo) {
@@ -278,16 +290,19 @@ EXPORT(int, ksceKernelFreeHeapMemoryFromGlobalHeap) {
 }
 
 EXPORT(int, ksceKernelFreeMemBlock, SceUID uid) {
+    MemBlockRef block;
+    if (const SceInt32 error = find_block(emuenv.kernel, uid, block))
+        return RET_ERROR(error);
+
     const auto state = emuenv.kernel.obj_store.get<SysmemState>();
     const auto guard = std::lock_guard<std::mutex>(state->mutex);
-
-    const Blocks::const_iterator block = state->blocks.find(uid);
-    if (block == state->blocks.end())
+    // Another thread freed it first
+    if (!emuenv.kernel.objects.remove<MemBlock>(uid, thread_id))
         return RET_ERROR(SCE_KERNEL_ERROR_INVALID_UID);
 
-    free(emuenv.mem, block->second->mappedBase.address());
-    count_block(*state, block->second->type, -static_cast<SceSSize>(block->second->mappedSize));
-    state->blocks.erase(block);
+    state->blocks.erase(block->vbase);
+    free(emuenv.mem, block->vbase);
+    count_block(*state, block->type, -static_cast<SceSSize>(block->size));
     return SCE_KERNEL_OK;
 }
 
@@ -304,14 +319,11 @@ EXPORT(int, ksceKernelGetClassForUid) {
 }
 
 EXPORT(int, ksceKernelGetMemBlockBase, SceUID uid, Ptr<void> *basep) {
-    const auto state = emuenv.kernel.obj_store.get<SysmemState>();
-    const auto guard = std::lock_guard<std::mutex>(state->mutex);
+    const MemBlockRef block = emuenv.kernel.objects.find<MemBlock>(uid);
+    if (!block)
+        return RET_ERROR(SCE_KERNEL_ERROR_INVALID_UID);
 
-    const Blocks::const_iterator block = state->blocks.find(uid);
-    if (block == state->blocks.end())
-        return SCE_KERNEL_ERROR_INVALID_UID;
-
-    *basep = block->second->mappedBase.address();
+    *basep = block->vbase;
     return SCE_KERNEL_OK;
 }
 

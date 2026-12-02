@@ -19,6 +19,7 @@
 
 #include <kernel/types.h>
 #include <module/module.h>
+#include <modules/sysmem_state.h>
 
 struct SceKernelAllocMemBlockOptKernel {
     SceSize size;
@@ -117,11 +118,13 @@ constexpr Address USER_UNCACHED_BASE = 0x70000000;
 constexpr Address USER_MAIN_BASE = 0x80000000;
 constexpr Address USER_CDIALOG_BASE = 0xD0000000;
 
-struct SysmemState;
+struct KernelState;
 
-// Adds a block of the type at base to the blocks and counts it in its partition's free size, with the
-// state's mutex held
-SceUID add_block(SysmemState &state, SceUID uid, const char *name, SceKernelMemBlockType type, Address base, SceSize size);
+// Adds a block of the type at base to the blocks and the kernel objects and counts it in its
+// partition's free size, with the state's mutex held. Returns its UID.
+SceUID add_block(KernelState &kernel, SysmemState &state, const char *name, SceKernelMemBlockType type, Address base, SceSize size);
+// Finds the block with this UID. Returns 0, INVALID_UID, or INVALID_UID_CLASS for another class or a thread.
+SceInt32 find_block(KernelState &kernel, SceUID uid, MemBlockRef &block);
 
 DECL_EXPORT(SceUID, ksceKernelAllocMemBlock, const char *name, SceKernelMemBlockType type, SceSize size, SceKernelAllocMemBlockOptKernel *opt);
 DECL_EXPORT(int, ksceKernelGetMemBlockBase, SceUID uid, Ptr<void> *basep);

@@ -17,28 +17,41 @@
 
 #pragma once
 
+#include <kernel/kernel_object.h>
 #include <kernel/types.h>
 
 #include <map>
-#include <memory>
 #include <mutex>
-#include <string>
+#include <optional>
 
 struct EmuEnvState;
 struct MemState;
 
 // Shared SysmemState definition used by SceSysmem and kubridge HLE.
 
-struct KernelMemBlock : SceKernelMemBlockInfo {
-    char name[SCE_UID_NAMELEN + 1];
+// A memory block that guest code refers to by UID
+class MemBlock final : public WithClass<MemBlock, DLink> {
+public:
+    MemBlock(const char *name, SceKernelMemBlockType type, Address vbase, SceSize size)
+        : WithClass(name)
+        , type(type)
+        , vbase(vbase)
+        , size(size) {}
+
+    // Returns what the info calls report.
+    SceKernelMemBlockInfo info() const;
+
+    const SceKernelMemBlockType type;
+    const Address vbase;
+    const SceSize size;
 };
 
-using KernelMemBlockPtr = std::shared_ptr<KernelMemBlock>;
-using Blocks = std::map<SceUID, KernelMemBlockPtr>;
+using MemBlockRef = Ref<MemBlock>;
 
 struct SysmemState {
     std::mutex mutex;
-    Blocks blocks;
+    // The blocks that own their pages, by base address
+    std::map<Address, MemBlockRef> blocks;
 
     uint32_t allocated_user = 0;
     uint32_t allocated_cdram = 0;
@@ -49,6 +62,15 @@ struct SysmemState {
     // The address space they take, of the 16 MiB they share
     SceSize vm_space_used = 0;
     bool vm_domain_open = false;
+
+    // Returns the block that holds addr, or null.
+    MemBlockRef find_containing(Address addr) const {
+        const auto it = blocks.upper_bound(addr);
+        if (it == blocks.begin())
+            return nullptr;
+        const MemBlockRef &block = std::prev(it)->second;
+        return addr - block->vbase < block->size ? block : nullptr;
+    }
 };
 
 // The shell keeps these fonts in shared blocks that libpvf and WebKit open by name before an app starts.
