@@ -73,10 +73,6 @@ constexpr SceUInt32 SCE_KERNEL_ALLOC_MEMBLOCK_ATTR_SHARE_PHYPAGE = 0x01000000;
 constexpr SceUInt32 SCE_KERNEL_ALLOC_MEMBLOCK_ATTR_ALLOW_PARTIAL_OP = 0x04000000;
 
 // Fields of a memory block type code
-// Set for a kernel type
-constexpr SceUInt32 MEMBLOCK_TYPE_KERNEL_MASK = 0xF0000000;
-// The partition index, which picks the user address range
-constexpr SceUInt32 MEMBLOCK_TYPE_PARTITION_INDEX_MASK = 0x0F000000;
 // The ScePhyMemPart its physical memory comes from
 constexpr SceUInt32 MEMBLOCK_TYPE_PHYMEMPART_MASK = 0x00F00000;
 // The memory attributes of its pages, from the ARM TEX, C and B bits, which the info calls report the
@@ -92,14 +88,8 @@ constexpr SceUInt32 SCE_KERNEL_MEMORY_ACCESS_R = 0x04;
 constexpr SceUInt32 SCE_KERNEL_MEMORY_ACCESS_W = 0x02;
 constexpr SceUInt32 SCE_KERNEL_MEMORY_ACCESS_X = 0x01;
 
-constexpr SceUInt32 MEMBLOCK_TYPE_PARTITION_INDEX_USER_CDRAM = 0x09000000;
-constexpr SceUInt32 MEMBLOCK_TYPE_PARTITION_INDEX_USER_CDIALOG = 0x0E000000;
 constexpr SceUInt32 MEMBLOCK_TYPE_PHYMEMPART_CDRAM = 0x00400000;
 constexpr SceUInt32 MEMBLOCK_TYPE_PHYMEMPART_PHYCONT = 0x00800000;
-constexpr SceUInt32 MEMBLOCK_TYPE_PHYMEMPART_CDIALOG = 0x00A00000;
-// Sharable device memory, which the info calls report as memory type 0
-constexpr SceUInt32 MEMBLOCK_TYPE_MEMORY_ATTR_DEVICE = 0x00000800;
-constexpr SceUInt32 MEMBLOCK_TYPE_MEMORY_ATTR_NORMAL_NC = 0x00008000;
 
 // The memory types the info calls report
 constexpr SceUInt32 SCE_KERNEL_MEMORY_TYPE_NORMAL_NC = 0x80;
@@ -111,18 +101,13 @@ constexpr SceSize MEMBLOCK_MIN_ALIGNMENT = KiB(4);
 constexpr SceSize MEMBLOCK_CDRAM_MIN_ALIGNMENT = KiB(256);
 constexpr SceSize MEMBLOCK_PHYCONT_MIN_ALIGNMENT = MiB(1);
 
-// Where an app's blocks go, by user region
-constexpr Address USER_CDRAM_BASE = 0x60000000;
-constexpr Address USER_CDIALOG_UNCACHED_BASE = 0x68000000;
-constexpr Address USER_UNCACHED_BASE = 0x70000000;
-constexpr Address USER_MAIN_BASE = 0x80000000;
-constexpr Address USER_CDIALOG_BASE = 0xD0000000;
-
 struct KernelState;
 
-// Adds a block of the type at base to the blocks and the kernel objects and counts it in its
-// partition's free size, with the state's mutex held. Returns its UID.
-SceUID add_block(KernelState &kernel, SysmemState &state, const char *name, SceKernelMemBlockType type, Address base, SceSize size);
+// Adds the block to the blocks and the kernel objects and takes its pages from its part, with the
+// state's mutex held. Returns its UID.
+SceUID add_block(KernelState &kernel, SysmemState &state, const MemBlockRef &block);
+// Returns the free bytes of the part, with the state's mutex held.
+SceSize part_free(EmuEnvState &emuenv, const SysmemState &state, PhyMemPart part);
 // Finds the block with this UID. Returns 0, INVALID_UID, or INVALID_UID_CLASS for another class or a thread.
 SceInt32 find_block(KernelState &kernel, SceUID uid, MemBlockRef &block);
 

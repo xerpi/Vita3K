@@ -20,6 +20,7 @@
 #include <kernel/kernel_object.h>
 #include <kernel/types.h>
 
+#include <array>
 #include <map>
 #include <mutex>
 #include <optional>
@@ -29,14 +30,24 @@ struct MemState;
 
 // Shared SysmemState definition used by SceSysmem and kubridge HLE.
 
+// The physical memory parts that an app's blocks take their pages from
+enum class PhyMemPart : uint8_t {
+    Game,
+    PhyCont,
+    GameCdram,
+    GameCDialog,
+    Count,
+};
+
 // A memory block that guest code refers to by UID
 class MemBlock final : public WithClass<MemBlock, DLink> {
 public:
-    MemBlock(const char *name, SceKernelMemBlockType type, Address vbase, SceSize size)
+    MemBlock(const char *name, SceKernelMemBlockType type, Address vbase, SceSize size, bool phycont = false)
         : WithClass(name)
         , type(type)
         , vbase(vbase)
-        , size(size) {}
+        , size(size)
+        , phycont(phycont) {}
 
     // Returns what the info calls report.
     SceKernelMemBlockInfo info() const;
@@ -54,6 +65,8 @@ public:
     const SceKernelMemBlockType type;
     const Address vbase;
     const SceSize size;
+    // Allocated with the PHYCONT attribute, so its pages are physically contiguous
+    const bool phycont;
     // The GPU mappings and kernel users that keep the block
     uint16_t pins = 0;
 };
@@ -66,9 +79,8 @@ struct SysmemState {
     // without a UID.
     std::map<Address, MemBlockRef> blocks;
 
-    uint32_t allocated_user = 0;
-    uint32_t allocated_cdram = 0;
-    uint32_t allocated_phycont = 0;
+    // The bytes the blocks take from each part
+    std::array<SceSize, static_cast<size_t>(PhyMemPart::Count)> part_used{};
 
     // The blocks for code. Only sceKernelFreeMemBlockForVM takes one out and gives its space back.
     std::map<SceUID, SceKernelVARange> vm_blocks;

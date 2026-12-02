@@ -200,6 +200,8 @@ EXPORT(SceUID, sceKernelAllocMemBlock, const char *pName, SceKernelMemBlockType 
         k_opt.attr |= SCE_KERNEL_ALLOC_MEMBLOCK_ATTR_HAS_ALIGNMENT;
         k_opt.alignment = optp->alignment;
     }
+    if (optp)
+        k_opt.attr |= optp->attr & SCE_KERNEL_ALLOC_MEMBLOCK_ATTR_PHYCONT;
 
     return CALL_EXPORT(ksceKernelAllocMemBlock, pName, type, size, optp ? &k_opt : nullptr);
 }
@@ -333,19 +335,13 @@ EXPORT(int, sceKernelGetFreeMemorySize, Ptr<SceKernelFreeMemorySizeInfo> out) {
     if (out.get(emuenv.mem)->size != sizeof(SceKernelFreeMemorySizeInfo))
         return RET_ERROR(SCE_KERNEL_ERROR_INVALID_ARGUMENT);
     SceKernelFreeMemorySizeInfo info{};
-
-    const uint32_t max_user = get_max_user_memory(emuenv);
-
-    // Define other memory limits
-    constexpr uint32_t max_cdram = MiB(112); // Max cdram memory (112 MiB)
-    constexpr uint32_t max_phycont = MiB(26); // Max physically contiguous memory (26 MiB)
     const auto state = emuenv.kernel.obj_store.get<SysmemState>();
     const auto guard = std::lock_guard<std::mutex>(state->mutex);
-
-    // Set the free memory size info
-    info.size_cdram = std::max<int>(max_cdram - state->allocated_cdram, 0);
-    info.size_user = std::max<int>(max_user - state->allocated_user, 0);
-    info.size_phycont = std::max<int>(max_phycont - state->allocated_phycont, 0);
+    // Whole MiB of each part, and main keeps 2 MiB back
+    constexpr SceSize MIB_MASK = ~(MiB(1) - 1);
+    info.size_user = static_cast<int>((part_free(emuenv, *state, PhyMemPart::Game) & MIB_MASK) - MiB(2));
+    info.size_cdram = static_cast<int>(part_free(emuenv, *state, PhyMemPart::GameCdram) & MIB_MASK);
+    info.size_phycont = static_cast<int>(part_free(emuenv, *state, PhyMemPart::PhyCont) & MIB_MASK);
     // The caller's size word stays as it is
     copy_to_guest(emuenv.mem, out.address() + sizeof(SceSize), reinterpret_cast<const uint8_t *>(&info) + sizeof(SceSize), sizeof(info) - sizeof(SceSize));
 
