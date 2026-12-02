@@ -71,16 +71,29 @@ public:
     // Returns what the info calls report.
     SceKernelMemBlockInfo info() const;
 
+    // Raises the pin count, which keeps the pages through a free, with the sysmem mutex held.
+    void pin() { ++pins; }
+    // Lowers the pin count without freeing the block, with the sysmem mutex held.
+    SceInt32 unpin() {
+        if (pins == 0)
+            return SCE_KERNEL_ERROR_BLOCK_ERROR;
+        --pins;
+        return SCE_KERNEL_OK;
+    }
+
     const SceKernelMemBlockType type;
     const Address vbase;
     const SceSize size;
+    // The GPU mappings and kernel users that keep the block
+    uint16_t pins = 0;
 };
 
 using MemBlockRef = Ref<MemBlock>;
 
 struct SysmemState {
     std::mutex mutex;
-    // The blocks that own their pages, by base address
+    // The blocks that own their pages, by base address. A block freed while pinned stays here
+    // without a UID.
     std::map<Address, MemBlockRef> blocks;
 
     uint32_t allocated_user = 0;
