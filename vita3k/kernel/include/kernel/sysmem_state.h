@@ -108,12 +108,14 @@ constexpr SceSize MEMBLOCK_MIN_ALIGNMENT = KiB(4);
 constexpr SceSize MEMBLOCK_CDRAM_MIN_ALIGNMENT = KiB(256);
 constexpr SceSize MEMBLOCK_PHYCONT_MIN_ALIGNMENT = MiB(1);
 
-// The physical memory parts that an app's blocks take their pages from
+// The physical memory parts that blocks take their pages from
 enum class PhyMemPart : uint8_t {
     Game,
     PhyCont,
     GameCdram,
     GameCDialog,
+    // The kernel's own part, which Vita3K keeps no budget for
+    Kernel,
     Count,
 };
 
@@ -161,7 +163,7 @@ struct SysmemState {
     std::map<Address, MemBlockRef> blocks;
 
     // The size of each part, the game's from its param.sfo
-    std::array<SceSize, static_cast<size_t>(PhyMemPart::Count)> part_sizes{ MiB(256), MiB(26), MiB(112), MiB(9) };
+    std::array<SceSize, static_cast<size_t>(PhyMemPart::Count)> part_sizes{ MiB(256), MiB(26), MiB(112), MiB(9), UINT32_MAX };
     // The bytes the blocks take from each part
     std::array<SceSize, static_cast<size_t>(PhyMemPart::Count)> part_used{};
 
