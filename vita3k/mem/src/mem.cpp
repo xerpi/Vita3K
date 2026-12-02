@@ -593,6 +593,22 @@ Address try_alloc_at(MemState &state, Address address, uint32_t size, const char
     return addr ? address : 0;
 }
 
+Address find_free(const MemState &state, Address start, Address end, uint32_t size, uint32_t alignment) {
+    const auto page_count = static_cast<uint32_t>(align(static_cast<uint64_t>(size), STANDARD_PAGE_SIZE) / STANDARD_PAGE_SIZE);
+    if (page_count == 0 || end <= start)
+        return 0;
+    const int page_num = state.allocator.find_aligned(start / STANDARD_PAGE_SIZE, end / STANDARD_PAGE_SIZE, page_count, std::max(alignment / STANDARD_PAGE_SIZE, 1U));
+    return page_num < 0 ? 0 : static_cast<Address>(page_num) * STANDARD_PAGE_SIZE;
+}
+
+Address alloc_first_fit(MemState &state, Address start, Address end, uint32_t size, uint32_t alignment, const char *name) {
+    const std::lock_guard<std::mutex> lock(state.generation_mutex);
+    const Address addr = find_free(state, start, end, size, alignment);
+    if (!addr)
+        return 0;
+    return alloc_inner(state, addr / STANDARD_PAGE_SIZE, static_cast<uint32_t>(align(static_cast<uint64_t>(size), STANDARD_PAGE_SIZE) / STANDARD_PAGE_SIZE), name, true);
+}
+
 Block alloc_block(MemState &mem, uint32_t size, const char *name, Address start_addr) {
     const Address address = alloc(mem, size, name, start_addr);
     // A failed allocation owns nothing to free
