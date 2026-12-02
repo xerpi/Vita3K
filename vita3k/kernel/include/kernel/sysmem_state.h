@@ -212,3 +212,7 @@ void free_block(MemState &mem, SysmemState &state, const MemBlockRef &block);
 SceInt32 alloc_kernel_block(KernelState &kernel, MemState &mem, const char *name, SceKernelMemBlockType type, SceSize size, const SceKernelAllocMemBlockOptKernel *opt, MemBlockRef &block);
 // Frees a block that the kernel owns. A pinned block keeps its pages and range.
 void free_kernel_block(KernelState &kernel, MemState &mem, const MemBlockRef &block);
+
+// Takes pages in main memory past the blocks for HLE memory the app uses, with no block. They are
+// freed with free. Returns 0 if main memory is full.
+Address alloc_user_pages(KernelState &kernel, MemState &mem, SceSize size, SceSize alignment, const char *name);

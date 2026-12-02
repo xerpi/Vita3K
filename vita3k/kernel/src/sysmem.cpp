@@ -202,6 +202,16 @@ SceInt32 alloc_kernel_block(KernelState &kernel, MemState &mem, const char *name
     return SCE_KERNEL_OK;
 }
 
+Address alloc_user_pages(KernelState &kernel, MemState &mem, SceSize size, SceSize alignment, const char *name) {
+    SysmemState &state = *kernel.obj_store.get<SysmemState>();
+    const std::lock_guard<std::mutex> guard(state.mutex);
+    const SceSize pages = align(std::max<SceSize>(size, 1), MEMBLOCK_MIN_ALIGNMENT);
+    const Address base = find_place(mem, state, USER_MAIN_PARTITION, pages, std::max(alignment, MEMBLOCK_MIN_ALIGNMENT));
+    if (!base || !try_alloc_at(mem, base, pages, name))
+        return 0;
+    return base;
+}
+
 void free_kernel_block(KernelState &kernel, MemState &mem, const MemBlockRef &block) {
     SysmemState &state = *kernel.obj_store.get<SysmemState>();
     const std::lock_guard<std::mutex> guard(state.mutex);

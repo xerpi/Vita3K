@@ -20,6 +20,7 @@
 #include <codec/state.h>
 #include <io/functions.h>
 #include <kernel/state.h>
+#include <kernel/sysmem_state.h>
 
 #include <util/lock_and_find.h>
 #include <util/log.h>
@@ -206,7 +207,7 @@ static inline uint64_t current_time() {
 }
 
 static Ptr<uint8_t> get_buffer(const PlayerPtr &player, MediaType media_type,
-    MemState &mem, uint32_t size, bool new_frame = true) {
+    EmuEnvState &emuenv, uint32_t size, bool new_frame = true) {
     uint32_t &buffer_size = media_type == MediaType::VIDEO ? player->video_buffer_size : player->audio_buffer_size;
     uint32_t &ring_index = media_type == MediaType::VIDEO ? player->video_buffer_ring_index : player->audio_buffer_ring_index;
     auto &buffers = media_type == MediaType::VIDEO ? player->video_buffer : player->audio_buffer;
@@ -215,11 +216,11 @@ static Ptr<uint8_t> get_buffer(const PlayerPtr &player, MediaType media_type,
         buffer_size = size;
         for (uint32_t a = 0; a < PlayerInfoState::RING_BUFFER_COUNT; a++) {
             if (buffers[a])
-                free(mem, buffers[a]);
+                free(emuenv.mem, buffers[a]);
             std::string alloc_name = fmt::format("AvPlayer {} Media Ring {}",
                 media_type == MediaType::VIDEO ? "Video" : "Audio", a);
 
-            buffers[a] = alloc(mem, size, alloc_name.c_str());
+            buffers[a] = alloc_user_pages(emuenv.kernel, emuenv.mem, size, 0, alloc_name.c_str());
         }
     }
 
@@ -253,7 +254,7 @@ EXPORT(int32_t, sceAvPlayerAddSource, SceUID player_handle, Ptr<const char> path
         const auto temp_file_path = emuenv.cache_path / "temp_vita_media.mp4";
         std::ofstream temp_file(temp_file_path, std::ios::out | std::ios::binary);
 
-        const Address buf = alloc(emuenv.mem, KiB(512), "AvPlayer buffer");
+        const Address buf = alloc_user_pages(emuenv.kernel, emuenv.mem, KiB(512), 0, "AvPlayer buffer");
         const auto buf_ptr = Ptr<char>(buf).get(emuenv.mem);
         thread->call_guest(player_info->file_manager.open_file.address(), { player_info->file_manager.user_data, path.address() });
         // TODO: support file_size > 4GB (callback function returns uint64_t, but I dont know how to get high dword of uint64_t)
@@ -338,7 +339,7 @@ EXPORT(bool, sceAvPlayerGetAudioData, SceUID player_handle, SceAvPlayerFrameInfo
             return false;
         } else {
             // This is probably incorrect and will make weird noises :P
-            buffer = get_buffer(player_info, MediaType::AUDIO, emuenv.mem,
+            buffer = get_buffer(player_info, MediaType::AUDIO, emuenv,
                 player_info->player.last_sample_count * sizeof(int16_t) * player_info->player.last_channels, true);
         }
     } else {
@@ -347,7 +348,7 @@ EXPORT(bool, sceAvPlayerGetAudioData, SceUID player_handle, SceAvPlayerFrameInfo
         if (data.empty())
             return false;
 
-        buffer = get_buffer(player_info, MediaType::AUDIO, emuenv.mem, static_cast<uint32_t>(data.size()) * sizeof(int16_t), false);
+        buffer = get_buffer(player_info, MediaType::AUDIO, emuenv, static_cast<uint32_t>(data.size()) * sizeof(int16_t), false);
         std::memcpy(buffer.get(emuenv.mem), data.data(), data.size() * sizeof(int16_t));
     }
 
@@ -419,15 +420,15 @@ EXPORT(bool, sceAvPlayerGetVideoData, SceUID player_handle, SceAvPlayerFrameInfo
             if (REJECT_DATA_ON_PAUSE)
                 return false;
             else
-                buffer = get_buffer(player_info, MediaType::VIDEO, emuenv.mem, H264DecoderState::buffer_size(size), false);
+                buffer = get_buffer(player_info, MediaType::VIDEO, emuenv, H264DecoderState::buffer_size(size), false);
         } else {
-            buffer = get_buffer(player_info, MediaType::VIDEO, emuenv.mem, H264DecoderState::buffer_size(size), true);
+            buffer = get_buffer(player_info, MediaType::VIDEO, emuenv, H264DecoderState::buffer_size(size), true);
 
             std::vector<uint8_t> data = player_info->player.receive_video();
             std::memcpy(buffer.get(emuenv.mem), data.data(), data.size());
         }
     } else {
-        buffer = get_buffer(player_info, MediaType::VIDEO, emuenv.mem, H264DecoderState::buffer_size(size), false);
+        buffer = get_buffer(player_info, MediaType::VIDEO, emuenv, H264DecoderState::buffer_size(size), false);
     }
     // TODO: catch eof error and call
     // uint32_t buf = SCE_AVPLAYER_ERROR_MAYBE_EOF;

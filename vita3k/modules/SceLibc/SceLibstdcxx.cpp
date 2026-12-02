@@ -17,6 +17,8 @@
 
 #include <module/module.h>
 
+#include <kernel/state.h>
+#include <kernel/sysmem_state.h>
 #include <util/tracy.h>
 TRACY_MODULE_NAME(SceLibstdcxx);
 
@@ -2010,7 +2012,7 @@ EXPORT(int, _ZdlPvS_) {
 
 EXPORT(int, _Znaj, int test) {
     TRACY_FUNC(_Znaj, test);
-    return alloc(emuenv.mem, test, __FUNCTION__);
+    return alloc_user_pages(emuenv.kernel, emuenv.mem, test, 0, __FUNCTION__);
 }
 
 EXPORT(int, _ZnajRKSt9nothrow_t) {
@@ -2019,7 +2021,7 @@ EXPORT(int, _ZnajRKSt9nothrow_t) {
 
 EXPORT(int, _Znwj, int test) {
     TRACY_FUNC(_Znwj, test);
-    return alloc(emuenv.mem, test, __FUNCTION__);
+    return alloc_user_pages(emuenv.kernel, emuenv.mem, test, 0, __FUNCTION__);
 }
 
 EXPORT(int, _ZnwjRKSt9nothrow_t) {

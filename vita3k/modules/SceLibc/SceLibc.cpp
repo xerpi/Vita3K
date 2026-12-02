@@ -19,6 +19,7 @@
 
 #include <io/functions.h>
 #include <kernel/state.h>
+#include <kernel/sysmem_state.h>
 #include <util/lock_and_find.h>
 #include <util/log.h>
 #include <util/tracy.h>
@@ -766,7 +767,7 @@ EXPORT(int, longjmp) {
 
 EXPORT(int, malloc, SceSize size) {
     TRACY_FUNC(malloc, size);
-    return alloc(emuenv.mem, size, __FUNCTION__);
+    return alloc_user_pages(emuenv.kernel, emuenv.mem, size, 0, __FUNCTION__);
 }
 
 EXPORT(int, malloc_stats) {
@@ -841,7 +842,7 @@ EXPORT(int, mbtowc) {
 
 EXPORT(Ptr<void>, memalign, uint32_t alignment, uint32_t size) {
     TRACY_FUNC(memalign, alignment, size);
-    Address address = alloc_aligned(emuenv.mem, size, "memalign", alignment);
+    Address address = alloc_user_pages(emuenv.kernel, emuenv.mem, size, alignment, "memalign");
 
     return Ptr<void>(address);
 }

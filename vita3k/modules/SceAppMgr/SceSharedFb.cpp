@@ -21,6 +21,7 @@
 #include <gxm/types.h>
 
 #include <kernel/state.h>
+#include <kernel/sysmem_state.h>
 
 #include <util/tracy.h>
 
@@ -85,7 +86,7 @@ EXPORT(int, sceSharedFbCreate, int smth) {
     if (state->info.memsize == 0) {
         // enough memory for 2 956x544 buffers
         constexpr uint32_t alloc_size = 4 * 1024 * 512 * 2;
-        Ptr<uint8_t> data = Ptr<uint8_t>(alloc(emuenv.mem, alloc_size, "sharedFB"));
+        Ptr<uint8_t> data = Ptr<uint8_t>(alloc_user_pages(emuenv.kernel, emuenv.mem, alloc_size, 0, "sharedFB"));
         state->info = SceSharedFbInfo{
             .base1 = data,
             .memsize = alloc_size,
