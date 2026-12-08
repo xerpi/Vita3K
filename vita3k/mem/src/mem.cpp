@@ -55,6 +55,7 @@ static AccessViolationHandler access_violation_handler;
 static void register_access_violation_handler(const AccessViolationHandler &handler);
 
 static Address alloc_inner(MemState &state, uint32_t start_page, uint32_t page_count, const char *name);
+static void commit(MemState &state, Address address, uint32_t size);
 static void delete_memory(uint8_t *memory);
 
 #ifdef _WIN32
@@ -254,19 +255,7 @@ static Address alloc_inner(MemState &state, uint32_t start_page, uint32_t page_c
     const uint32_t size = page_count * STANDARD_PAGE_SIZE;
     const Address addr = page_num * STANDARD_PAGE_SIZE;
 
-    const Address commit_start = align_down(addr, state.host_page_size);
-    const Address commit_end = align(addr + size, state.host_page_size);
-    const uint32_t commit_size = commit_end - commit_start;
-    uint8_t *const commit_ptr = &state.memory[commit_start];
-
-    // Make memory chunk available to access
-#ifdef _WIN32
-    const void *const ret = VirtualAlloc(commit_ptr, commit_size, MEM_COMMIT, PAGE_READWRITE);
-    LOG_CRITICAL_IF(!ret, "VirtualAlloc failed: {}", get_error_msg());
-#else
-    const int ret = mprotect(commit_ptr, commit_size, PROT_READ | PROT_WRITE);
-    LOG_CRITICAL_IF(ret == -1, "mprotect failed: {}", get_error_msg());
-#endif
+    commit(state, align_down(addr, state.host_page_size), align(addr + size, state.host_page_size) - align_down(addr, state.host_page_size));
     std::memset(&state.memory[addr], 0, size);
 
     AllocMemPage &page = state.alloc_table[page_num];
@@ -613,6 +602,18 @@ static void decommit(MemState &state, Address address, uint32_t size) {
 #endif
 }
 
+// Gives size bytes of host memory at address, readable and writable
+static void commit(MemState &state, Address address, uint32_t size) {
+    uint8_t *memory = &state.memory[address];
+#ifdef _WIN32
+    const void *const ret = VirtualAlloc(memory, size, MEM_COMMIT, PAGE_READWRITE);
+    LOG_CRITICAL_IF(!ret, "VirtualAlloc failed: {}", get_error_msg());
+#else
+    const int ret = mprotect(memory, size, PROT_READ | PROT_WRITE);
+    LOG_CRITICAL_IF(ret == -1, "mprotect failed: {}", get_error_msg());
+#endif
+}
+
 void unmap(MemState &state, Address address, uint32_t size) {
     const std::lock_guard<std::mutex> lock(state.generation_mutex);
     const uint32_t page_num = address / STANDARD_PAGE_SIZE;
@@ -624,6 +625,17 @@ void unmap(MemState &state, Address address, uint32_t size) {
     const Address end = align_down(address + size, state.host_page_size);
     if (start < end)
         decommit(state, start, end - start);
+}
+
+void remap(MemState &state, Address address, uint32_t size) {
+    const std::lock_guard<std::mutex> lock(state.generation_mutex);
+    const uint32_t page_num = address / STANDARD_PAGE_SIZE;
+    // The host pages unmap gave back get memory again, zero filled, and every page reads as mapped
+    const Address start = align(address, state.host_page_size);
+    const Address end = align_down(address + size, state.host_page_size);
+    if (start < end)
+        commit(state, start, end - start);
+    state.unmapped_pages.free(page_num, size / STANDARD_PAGE_SIZE);
 }
 
 void free(MemState &state, Address address) {

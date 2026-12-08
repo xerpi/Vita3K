@@ -18,6 +18,7 @@
 #pragma once
 
 #include <gxm/types.h>
+#include <kernel/memory.h>
 #include <mem/ptr.h>
 
 #include <array>
@@ -80,6 +81,14 @@ struct MemoryMapInfo {
     std::uint32_t perm;
 };
 
+// A memory block registered with the GPU driver
+struct GpuMemBlock {
+    // The driver's lock ref on it
+    MemBlockLock lock;
+    // Whether the driver took the app's mapping of it away, to give back at the unregister
+    bool restore_mapping;
+};
+
 struct GxmState {
     SceGxmInitializeParams params;
     SceUInt32 compat_mask = 0;
@@ -88,6 +97,10 @@ struct GxmState {
 
     // The 1 MiB "SceGxmDriver" block libgxm takes at initialize, and the notification region in it
     SceUID driver_block_uid = 0;
+    // The "SceGxmParamBuffer" CDRAM block
+    SceUID parameter_buffer_uid = 0;
+    // The blocks registered with the GPU driver, by the UID each was registered with
+    std::map<SceUID, GpuMemBlock> gpu_memblocks;
     Ptr<uint32_t> notification_region;
     // Set by sceGxmInitialize and cleared by sceGxmTerminate
     bool initialized = false;
@@ -112,6 +125,8 @@ struct GxmState {
         display_queue.thread = 0;
         params = {};
         driver_block_uid = 0;
+        parameter_buffer_uid = 0;
+        gpu_memblocks.clear();
         notification_region = Ptr<uint32_t>(0);
         initialized = false;
         immediate_contexts.clear();
