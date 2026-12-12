@@ -26,6 +26,8 @@
 #include <bit>
 #include <cassert>
 
+namespace kernel::memory {
+
 // The rows of the types an app may name, and of USER_RX for the blocks for code
 static constexpr MemBlockTypeInfo TYPE_INFOS[] = {
     { SCE_KERNEL_MEMBLOCK_TYPE_USER_CDRAM_RW, 0x09C08060, 0x09100081, MiB(128) },
@@ -396,3 +398,5 @@ std::expected<MemBlockRef, SceInt32> find_block(KernelState &kernel, SceUID uid)
         return std::unexpected(SCE_KERNEL_ERROR_INVALID_UID_CLASS);
     return std::unexpected(SCE_KERNEL_ERROR_INVALID_UID);
 }
+
+} // namespace kernel::memory

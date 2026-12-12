@@ -144,21 +144,21 @@ SceInt32 ThreadState::make_memory() {
     // A size that rounds to 0 pages, from 0 or one that wrapped, gets no stack
     if (stack_size == 0)
         return SCE_KERNEL_ERROR_ILLEGAL_STACK_SIZE;
-    SysmemState &sysmem = *kernel.obj_store.get<SysmemState>();
+    kernel::memory::SysmemState &sysmem = *kernel.obj_store.get<kernel::memory::SysmemState>();
     // In the order the kernel takes them, each given back if a later one fails
-    if (const SceInt32 error = charge_part(sysmem, PhyMemPart::Game, KERNEL_STACK_SIZE))
+    if (const SceInt32 error = kernel::memory::charge_part(sysmem, kernel::memory::PhyMemPart::Game, KERNEL_STACK_SIZE))
         return error;
-    const MemBlockTypeInfo &info = *find_type_info(SCE_KERNEL_MEMBLOCK_TYPE_USER_RW);
+    const kernel::memory::MemBlockTypeInfo &info = *kernel::memory::find_type_info(SCE_KERNEL_MEMBLOCK_TYPE_USER_RW);
     // The stack has a guard page below it, the TLS has the thread's words and the module's TLS
-    auto new_stack = alloc_block(mem, sysmem, name, info, STACK_GUARD_SIZE + stack_size, 0, 0, STACK_GUARD_SIZE);
+    auto new_stack = kernel::memory::alloc_block(mem, sysmem, name, info, STACK_GUARD_SIZE + stack_size, 0, 0, STACK_GUARD_SIZE);
     if (!new_stack) {
-        uncharge_part(sysmem, PhyMemPart::Game, KERNEL_STACK_SIZE);
+        kernel::memory::uncharge_part(sysmem, kernel::memory::PhyMemPart::Game, KERNEL_STACK_SIZE);
         return new_stack.error();
     }
-    auto new_tls = alloc_block(mem, sysmem, name, info, align(SCE_KERNEL_TLS_SIZE + kernel.tls_msize, MEMBLOCK_UNIT), 0, 0, 0);
+    auto new_tls = kernel::memory::alloc_block(mem, sysmem, name, info, align(SCE_KERNEL_TLS_SIZE + kernel.tls_msize, kernel::memory::MEMBLOCK_UNIT), 0, 0, 0);
     if (!new_tls) {
-        free_block(mem, sysmem, *new_stack);
-        uncharge_part(sysmem, PhyMemPart::Game, KERNEL_STACK_SIZE);
+        kernel::memory::free_block(mem, sysmem, *new_stack);
+        kernel::memory::uncharge_part(sysmem, kernel::memory::PhyMemPart::Game, KERNEL_STACK_SIZE);
         return new_tls.error();
     }
     stack = std::move(*new_stack);
@@ -295,10 +295,10 @@ void ThreadState::set_deleted() {
     // Its memory goes with it, also while something still holds a reference to the thread
     if (!stack)
         return;
-    SysmemState &sysmem = *kernel.obj_store.get<SysmemState>();
-    free_block(mem, sysmem, std::exchange(tls, nullptr));
-    free_block(mem, sysmem, std::exchange(stack, nullptr));
-    uncharge_part(sysmem, PhyMemPart::Game, KERNEL_STACK_SIZE);
+    kernel::memory::SysmemState &sysmem = *kernel.obj_store.get<kernel::memory::SysmemState>();
+    kernel::memory::free_block(mem, sysmem, std::exchange(tls, nullptr));
+    kernel::memory::free_block(mem, sysmem, std::exchange(stack, nullptr));
+    kernel::memory::uncharge_part(sysmem, kernel::memory::PhyMemPart::Game, KERNEL_STACK_SIZE);
 }
 
 namespace {

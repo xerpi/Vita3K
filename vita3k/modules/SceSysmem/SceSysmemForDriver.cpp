@@ -72,7 +72,7 @@ EXPORT(int, ksceKernelAllocHeapMemoryWithOption) {
 EXPORT(SceUID, ksceKernelAllocMemBlock, const char *name, SceKernelMemBlockType type, SceSize size, SceKernelAllocMemBlockOptKernel *opt) {
     if (!name)
         return RET_ERROR(SCE_KERNEL_ERROR_INVALID_ARGUMENT);
-    const MemBlockTypeInfo *info = find_type_info(type);
+    const kernel::memory::MemBlockTypeInfo *info = kernel::memory::find_type_info(type);
     if (!info)
         return RET_ERROR(SCE_KERNEL_ERROR_ILLEGAL_MEMBLOCK_TYPE);
     SceSize alignment = 0;
@@ -89,11 +89,11 @@ EXPORT(SceUID, ksceKernelAllocMemBlock, const char *name, SceKernelMemBlockType 
             alignment = opt->alignment;
         }
     }
-    const auto state = emuenv.kernel.obj_store.get<SysmemState>();
-    const auto block = alloc_block(emuenv.mem, *state, name, *info, size, alignment, fixed_base, 0);
+    const auto state = emuenv.kernel.obj_store.get<kernel::memory::SysmemState>();
+    const auto block = kernel::memory::alloc_block(emuenv.mem, *state, name, *info, size, alignment, fixed_base, 0);
     if (!block)
         return RET_ERROR(block.error());
-    open_block(emuenv.kernel, *state, *block);
+    kernel::memory::open_block(emuenv.kernel, *state, *block);
     return (*block)->uid;
 }
 
@@ -178,8 +178,8 @@ EXPORT(int, ksceKernelFreeHeapMemoryFromGlobalHeap) {
 }
 
 EXPORT(int, ksceKernelFreeMemBlock, SceUID uid) {
-    const auto state = emuenv.kernel.obj_store.get<SysmemState>();
-    if (const SceInt32 error = free_block_by_uid(emuenv.kernel, emuenv.mem, *state, uid, thread_id))
+    const auto state = emuenv.kernel.obj_store.get<kernel::memory::SysmemState>();
+    if (const SceInt32 error = kernel::memory::free_block_by_uid(emuenv.kernel, emuenv.mem, *state, uid, thread_id))
         return RET_ERROR(error);
     return SCE_KERNEL_OK;
 }
@@ -197,7 +197,7 @@ EXPORT(int, ksceKernelGetClassForUid) {
 }
 
 EXPORT(int, ksceKernelGetMemBlockBase, SceUID uid, Ptr<void> *basep) {
-    const MemBlockRef block = emuenv.kernel.objects.find<MemBlock>(uid);
+    const kernel::memory::MemBlockRef block = emuenv.kernel.objects.find<kernel::memory::MemBlock>(uid);
     if (!block)
         return RET_ERROR(SCE_KERNEL_ERROR_INVALID_UID);
 

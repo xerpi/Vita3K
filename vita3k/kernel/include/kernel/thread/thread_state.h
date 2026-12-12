@@ -122,8 +122,8 @@ public:
     const int stack_size;
     // USER_RW blocks with no UID, from make_memory until the thread is deleted. Another thread reads or
     // writes them only with the thread_mutex held, and only while they are there.
-    MemBlockRef stack;
-    MemBlockRef tls;
+    kernel::memory::MemBlockRef stack;
+    kernel::memory::MemBlockRef tls;
     // The pointer is fixed. The registers are only touched by the thread itself, or while
     // something holds it.
     const CPUStatePtr cpu;

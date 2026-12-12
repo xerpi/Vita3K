@@ -87,7 +87,7 @@ struct GpuMemBlock {
     // The UID the app registered it with
     SceUID inputUid;
     // The driver's lock ref on it
-    MemBlockLock referenced;
+    kernel::memory::MemBlockLock referenced;
 };
 
 struct GxmState {

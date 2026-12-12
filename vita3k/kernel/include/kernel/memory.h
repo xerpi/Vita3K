@@ -34,6 +34,17 @@ struct MemState;
 
 struct KernelState;
 
+// The access bits of a block, which the info calls report without execute
+constexpr SceUInt32 SCE_KERNEL_MEMORY_ACCESS_R = 0x04;
+constexpr SceUInt32 SCE_KERNEL_MEMORY_ACCESS_W = 0x02;
+constexpr SceUInt32 SCE_KERNEL_MEMORY_ACCESS_X = 0x01;
+
+// The memory types the info calls report
+constexpr SceUInt32 SCE_KERNEL_MEMORY_TYPE_NORMAL_NC = 0x80;
+constexpr SceUInt32 SCE_KERNEL_MEMORY_TYPE_NORMAL = 0xD0;
+
+namespace kernel::memory {
+
 // Fields of a memory block type code
 // The memory attributes of its pages, from the ARM TEX, C and B bits, which the info calls report the
 // SCE_KERNEL_MEMORY_TYPE_NORMAL bits of as the memory type
@@ -42,11 +53,6 @@ constexpr SceUInt32 MEMBLOCK_TYPE_MEMORY_ATTR_SHIFT = 8;
 // What an app may do with it, which the info calls report as the access
 constexpr SceUInt32 MEMBLOCK_TYPE_USER_ACCESS_MASK = 0x000000F0;
 constexpr SceUInt32 MEMBLOCK_TYPE_USER_ACCESS_SHIFT = 4;
-
-// The access bits of a block, which the info calls report without execute
-constexpr SceUInt32 SCE_KERNEL_MEMORY_ACCESS_R = 0x04;
-constexpr SceUInt32 SCE_KERNEL_MEMORY_ACCESS_W = 0x02;
-constexpr SceUInt32 SCE_KERNEL_MEMORY_ACCESS_X = 0x01;
 
 // The unit of a block, of a CDRAM one and of a physically contiguous one. The size and the base of an
 // app's block are multiples of it.
@@ -124,10 +130,6 @@ constexpr SceSize GAME_CDIALOG_PART_SIZE = MiB(9);
 constexpr SceSize GAME_CDRAM_PART_SIZE = MiB(112);
 constexpr Address GAME_CDRAM_VBASE = 0x61000000;
 constexpr SceSize GAME_CDRAM_UNITS = GAME_CDRAM_PART_SIZE / MEMBLOCK_CDRAM_UNIT;
-
-// The memory types the info calls report
-constexpr SceUInt32 SCE_KERNEL_MEMORY_TYPE_NORMAL_NC = 0x80;
-constexpr SceUInt32 SCE_KERNEL_MEMORY_TYPE_NORMAL = 0xD0;
 
 // A memory block that guest code refers to by UID
 class MemBlock final : public WithClass<MemBlock, DLink> {
@@ -245,3 +247,5 @@ void uncharge_part(SysmemState &state, PhyMemPart part, SceSize size);
 SceSize free_size(const SysmemState &state, PhyMemPart part);
 // Finds the block with this UID, or gives INVALID_UID, or INVALID_UID_CLASS for another class or a thread
 std::expected<MemBlockRef, SceInt32> find_block(KernelState &kernel, SceUID uid);
+
+} // namespace kernel::memory

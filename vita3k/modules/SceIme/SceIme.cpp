@@ -55,7 +55,7 @@ EXPORT(SceInt32, sceImeClose) {
     if (!emuenv.ime.state)
         return RET_ERROR(SCE_IME_ERROR_NOT_OPENED);
     emuenv.ime.state = false;
-    uncharge_part(*emuenv.kernel.obj_store.get<SysmemState>(), PhyMemPart::Game, OPEN_CHARGE);
+    kernel::memory::uncharge_part(*emuenv.kernel.obj_store.get<kernel::memory::SysmemState>(), kernel::memory::PhyMemPart::Game, OPEN_CHARGE);
     lock.unlock();
 
 #ifdef __ANDROID__
@@ -70,7 +70,7 @@ EXPORT(SceInt32, sceImeOpen, SceImeParam *param) {
     std::unique_lock lock(emuenv.ime.mutex);
     if (emuenv.ime.state)
         return RET_ERROR(SCE_IME_ERROR_ALREADY_OPENED);
-    if (charge_part(*emuenv.kernel.obj_store.get<SysmemState>(), PhyMemPart::Game, OPEN_CHARGE))
+    if (kernel::memory::charge_part(*emuenv.kernel.obj_store.get<kernel::memory::SysmemState>(), kernel::memory::PhyMemPart::Game, OPEN_CHARGE))
         return RET_ERROR(SCE_IME_ERROR_CONNECTION_FAILED);
     emuenv.ime.caps_level = 0;
     emuenv.ime.caretIndex = 0;

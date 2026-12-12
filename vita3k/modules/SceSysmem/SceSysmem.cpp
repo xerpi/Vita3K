@@ -69,7 +69,7 @@ struct SceKernelFreeMemorySizeInfo {
 };
 
 LIBRARY_INIT(SceSysmem) {
-    emuenv.kernel.obj_store.create<SysmemState>();
+    emuenv.kernel.obj_store.create<kernel::memory::SysmemState>();
 }
 
 // Whether [addr, addr + size) runs past the end of the address space
@@ -94,26 +94,26 @@ EXPORT(SceUID, sceKernelAllocMemBlock, const char *pName, SceKernelMemBlockType 
         if (optp->attr & ~ALLOWED_ATTRS)
             return RET_ERROR(SCE_KERNEL_ERROR_INVALID_ARGUMENT);
     }
-    const MemBlockTypeInfo *info;
-    if (const SceInt32 error = check_user_type(type, info))
+    const kernel::memory::MemBlockTypeInfo *info;
+    if (const SceInt32 error = kernel::memory::check_user_type(type, info))
         return RET_ERROR(error);
-    if (const SceInt32 error = check_user_size(*info, size))
+    if (const SceInt32 error = kernel::memory::check_user_size(*info, size))
         return RET_ERROR(error);
     const SceSize alignment = optp && (optp->attr & SCE_KERNEL_ALLOC_MEMBLOCK_ATTR_HAS_ALIGNMENT) ? optp->alignment : 0;
-    if (const SceInt32 error = check_user_alignment(*info, alignment))
+    if (const SceInt32 error = kernel::memory::check_user_alignment(*info, alignment))
         return RET_ERROR(error);
 
-    const auto state = emuenv.kernel.obj_store.get<SysmemState>();
-    const auto block = alloc_block(emuenv.mem, *state, pName, *info, size, alignment, 0, 0);
+    const auto state = emuenv.kernel.obj_store.get<kernel::memory::SysmemState>();
+    const auto block = kernel::memory::alloc_block(emuenv.mem, *state, pName, *info, size, alignment, 0, 0);
     if (!block)
         return RET_ERROR(block.error());
-    open_block(emuenv.kernel, *state, *block);
+    kernel::memory::open_block(emuenv.kernel, *state, *block);
     return (*block)->uid;
 }
 
 EXPORT(SceUID, sceKernelAllocMemBlockForVM, const char *pName, SceSize size) {
     TRACY_FUNC(sceKernelAllocMemBlockForVM, pName, size);
-    const auto state = emuenv.kernel.obj_store.get<SysmemState>();
+    const auto state = emuenv.kernel.obj_store.get<kernel::memory::SysmemState>();
     std::unique_lock<std::mutex> lock(state->mutex);
     if (!pName)
         return RET_ERROR(SCE_KERNEL_ERROR_ILLEGAL_ADDR);
@@ -125,12 +125,12 @@ EXPORT(SceUID, sceKernelAllocMemBlockForVM, const char *pName, SceSize size) {
     state->vm_space_used += size;
     lock.unlock();
 
-    const auto block = alloc_block(emuenv.mem, *state, pName, *find_type_info(SCE_KERNEL_MEMBLOCK_TYPE_USER_RX), size, 0, 0, 0);
+    const auto block = kernel::memory::alloc_block(emuenv.mem, *state, pName, *kernel::memory::find_type_info(SCE_KERNEL_MEMBLOCK_TYPE_USER_RX), size, 0, 0, 0);
     if (block)
-        open_block(emuenv.kernel, *state, *block);
+        kernel::memory::open_block(emuenv.kernel, *state, *block);
     lock.lock();
     // Another thread may have freed the block before the lock
-    if (!block || !emuenv.kernel.objects.find<MemBlock>((*block)->uid)) {
+    if (!block || !emuenv.kernel.objects.find<kernel::memory::MemBlock>((*block)->uid)) {
         state->vm_space_used -= size;
         return RET_ERROR(block ? SCE_KERNEL_ERROR_INVALID_UID : block.error());
     }
@@ -155,7 +155,7 @@ EXPORT(int, sceKernelCloseMemBlock) {
 
 EXPORT(int, sceKernelCloseVMDomain) {
     TRACY_FUNC(sceKernelCloseVMDomain);
-    const auto state = emuenv.kernel.obj_store.get<SysmemState>();
+    const auto state = emuenv.kernel.obj_store.get<kernel::memory::SysmemState>();
     const auto guard = std::lock_guard<std::mutex>(state->mutex);
     if (!state->vm_domain_open)
         return RET_ERROR(SCE_ERROR_ERRNO_ENOSYS);
@@ -168,15 +168,15 @@ EXPORT(SceUID, sceKernelFindMemBlockByAddr, Address addr, uint32_t size) {
     if (wraps(addr, size))
         return RET_ERROR(SCE_KERNEL_ERROR_INVALID_ARGUMENT);
     // The pages and the blocks are checked together, so a block freed meanwhile isn't half seen
-    const auto state = emuenv.kernel.obj_store.get<SysmemState>();
+    const auto state = emuenv.kernel.obj_store.get<kernel::memory::SysmemState>();
     const auto guard = std::lock_guard<std::mutex>(state->mutex);
     if (!is_valid_addr_len(emuenv.mem, addr, std::max(size, 1u)))
         return RET_ERROR(SCE_KERNEL_ERROR_VA2PA_FAULT);
     // Size 0 finds the block that holds addr, any other size only the block that is exactly the range
-    const MemBlockRef block = size ? state->find_exact(addr, size) : state->find_containing(addr);
+    const kernel::memory::MemBlockRef block = size ? state->find_exact(addr, size) : state->find_containing(addr);
     if (!block)
         return RET_ERROR(SCE_KERNEL_ERROR_ERROR);
-    if (!is_visible_type(block->type))
+    if (!kernel::memory::is_visible_type(block->type))
         return RET_ERROR(SCE_KERNEL_ERROR_INVALID_ARGUMENT);
     // A thread's stack and TLS have no UID the app holds
     if (!block->uid)
@@ -193,7 +193,7 @@ EXPORT(int, sceKernelFreeMemBlock, SceUID uid) {
 
 EXPORT(int, sceKernelFreeMemBlockForVM, SceUID uid) {
     TRACY_FUNC(sceKernelFreeMemBlockForVM, uid);
-    const auto state = emuenv.kernel.obj_store.get<SysmemState>();
+    const auto state = emuenv.kernel.obj_store.get<kernel::memory::SysmemState>();
     {
         const auto guard = std::lock_guard<std::mutex>(state->mutex);
         const auto block = state->vm_blocks.find(uid);
@@ -213,13 +213,13 @@ EXPORT(int, sceKernelGetFreeMemorySize, Ptr<SceKernelFreeMemorySizeInfo> out) {
     if (out.get(emuenv.mem)->size != sizeof(SceKernelFreeMemorySizeInfo))
         return RET_ERROR(SCE_KERNEL_ERROR_INVALID_ARGUMENT);
     SceKernelFreeMemorySizeInfo info{};
-    const auto state = emuenv.kernel.obj_store.get<SysmemState>();
+    const auto state = emuenv.kernel.obj_store.get<kernel::memory::SysmemState>();
     {
         const auto guard = std::lock_guard<std::mutex>(state->mutex);
         // Whole MiB, and main keeps 2 MiB back from the report even when less is free
-        info.size_user = (free_size(*state, PhyMemPart::Game) & ~(MiB(1) - 1)) - MiB(2);
-        info.size_cdram = free_size(*state, PhyMemPart::GameCdram) & ~(MiB(1) - 1);
-        info.size_phycont = free_size(*state, PhyMemPart::PhyCont) & ~(MiB(1) - 1);
+        info.size_user = (kernel::memory::free_size(*state, kernel::memory::PhyMemPart::Game) & ~(MiB(1) - 1)) - MiB(2);
+        info.size_cdram = kernel::memory::free_size(*state, kernel::memory::PhyMemPart::GameCdram) & ~(MiB(1) - 1);
+        info.size_phycont = kernel::memory::free_size(*state, kernel::memory::PhyMemPart::PhyCont) & ~(MiB(1) - 1);
     }
     // The caller's size word stays as it is
     copy_to_guest(emuenv.mem, out.address() + sizeof(SceSize), reinterpret_cast<const uint8_t *>(&info) + sizeof(SceSize), sizeof(info) - sizeof(SceSize));
@@ -231,7 +231,7 @@ EXPORT(int, sceKernelGetMemBlockBase, SceUID uid, Ptr<Ptr<void>> basep) {
     TRACY_FUNC(sceKernelGetMemBlockBase, uid, basep);
     if (!basep)
         return RET_ERROR(SCE_KERNEL_ERROR_INVALID_ARGUMENT);
-    const auto block = find_block(emuenv.kernel, uid);
+    const auto block = kernel::memory::find_block(emuenv.kernel, uid);
     if (!block)
         return RET_ERROR(block.error());
     const Ptr<void> base((*block)->vbase);
@@ -246,7 +246,7 @@ static SceInt32 info_by_range(EmuEnvState &emuenv, Address addr, SceSize size, P
     if (wraps(addr, size))
         return SCE_KERNEL_ERROR_INVALID_ARGUMENT;
     // The pages and the blocks are checked together, so a guard page made meanwhile isn't seen mapped
-    const auto state = emuenv.kernel.obj_store.get<SysmemState>();
+    const auto state = emuenv.kernel.obj_store.get<kernel::memory::SysmemState>();
     const auto guard = std::lock_guard<std::mutex>(state->mutex);
     if (!is_valid_addr_len(emuenv.mem, addr, std::max(size, 1u)))
         return SCE_KERNEL_ERROR_VA2PA_FAULT;
@@ -255,12 +255,12 @@ static SceInt32 info_by_range(EmuEnvState &emuenv, Address addr, SceSize size, P
         return SCE_KERNEL_ERROR_INVALID_MEMORY_ACCESS;
     if (info.size != sizeof(info))
         return SCE_KERNEL_ERROR_INVALID_ARGUMENT;
-    const MemBlockRef block = state->find_containing(addr);
+    const kernel::memory::MemBlockRef block = state->find_containing(addr);
     if (!block)
         return SCE_KERNEL_ERROR_ERROR;
     if (size > block->size - (addr - block->vbase))
         return SCE_KERNEL_ERROR_MEMBLOCK_RANGE_ERROR;
-    if (!is_visible_type(block->type))
+    if (!kernel::memory::is_visible_type(block->type))
         return SCE_KERNEL_ERROR_INVALID_ARGUMENT;
     info = block->info();
     if (!copy_to_guest(emuenv.mem, out.address(), &info, sizeof(info)))
@@ -326,10 +326,10 @@ void init_app_memory(EmuEnvState &emuenv) {
         { "SceSysDefaultJpnFont", "jpn0.pvf" },
     } };
 
-    const auto state = emuenv.kernel.obj_store.get<SysmemState>();
+    const auto state = emuenv.kernel.obj_store.get<kernel::memory::SysmemState>();
     {
         const std::lock_guard<std::mutex> guard(state->mutex);
-        state->game_size = GAME_PART_SIZE + game_growth(emuenv);
+        state->game_size = kernel::memory::GAME_PART_SIZE + game_growth(emuenv);
     }
 
     for (const auto &[name, file] : fonts) {
@@ -338,8 +338,8 @@ void init_app_memory(EmuEnvState &emuenv) {
             LOG_WARN("Missing {} for {}, install the firmware font package", file, name);
             continue;
         }
-        if (const MemBlockRef block = alloc_shared_block(emuenv.mem, *state, name, static_cast<SceSize>(data.size()))) {
-            open_block(emuenv.kernel, *state, block);
+        if (const kernel::memory::MemBlockRef block = kernel::memory::alloc_shared_block(emuenv.mem, *state, name, static_cast<SceSize>(data.size()))) {
+            kernel::memory::open_block(emuenv.kernel, *state, block);
             memcpy(Ptr<uint8_t>(block->vbase).get(emuenv.mem), data.data(), data.size());
         }
     }
@@ -349,7 +349,7 @@ EXPORT(SceUID, sceKernelOpenMemBlock, const char *pName, int flags) {
     TRACY_FUNC(sceKernelOpenMemBlock, pName, flags);
     if (!pName)
         return RET_ERROR(SCE_KERNEL_ERROR_INVALID_ARGUMENT);
-    const auto state = emuenv.kernel.obj_store.get<SysmemState>();
+    const auto state = emuenv.kernel.obj_store.get<kernel::memory::SysmemState>();
     const std::lock_guard<std::mutex> memblock_lock(state->mutex);
 
     const auto it = std::ranges::find_if(state->blocks, [=](const auto &block) {
@@ -364,7 +364,7 @@ EXPORT(SceUID, sceKernelOpenMemBlock, const char *pName, int flags) {
 
 EXPORT(int, sceKernelOpenVMDomain) {
     TRACY_FUNC(sceKernelOpenVMDomain);
-    const auto state = emuenv.kernel.obj_store.get<SysmemState>();
+    const auto state = emuenv.kernel.obj_store.get<kernel::memory::SysmemState>();
     const auto guard = std::lock_guard<std::mutex>(state->mutex);
     // Blocks for code are always writable here, so the domain is only a state
     if (state->vm_domain_open)
@@ -375,10 +375,10 @@ EXPORT(int, sceKernelOpenVMDomain) {
 
 EXPORT(int, sceKernelSyncVMDomain, SceUID block_uid, Address base, uint32_t size) {
     TRACY_FUNC(sceKernelSyncVMDomain, block_uid, base, size);
-    const auto state = emuenv.kernel.obj_store.get<SysmemState>();
+    const auto state = emuenv.kernel.obj_store.get<kernel::memory::SysmemState>();
     {
         const auto guard = std::lock_guard<std::mutex>(state->mutex);
-        const MemBlockRef block = emuenv.kernel.objects.find<MemBlock>(block_uid);
+        const kernel::memory::MemBlockRef block = emuenv.kernel.objects.find<kernel::memory::MemBlock>(block_uid);
         if (!block)
             return RET_ERROR(SCE_KERNEL_ERROR_ILLEGAL_BLOCK_ID);
         const Address offset = base - block->vbase;
