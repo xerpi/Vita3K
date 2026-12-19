@@ -230,8 +230,8 @@ static MemPerm guest_perm(SceUInt32 type) {
 }
 
 // Takes the range of a block of the row's type at fixed_base, or else at the lowest address of its
-// partition that is a multiple of alignment and of the biggest power of two in its size, up to 1 MiB,
-// when its part has charge bytes free, with the state's mutex held
+// partition that is a multiple of alignment, of mem's block alignment and of the biggest power of two
+// in its size, up to 1 MiB, when its part has charge bytes free, with the state's mutex held
 static std::expected<Address, SceInt32> place_block(SysmemState &state, MemState &mem, std::string_view name, const MemBlockTypeInfo &info, SceSize size, SceSize alignment, Address fixed_base, SceSize charge) {
     const PhyMemPart part = part_of(info);
     const bool has_pages = part == PhyMemPart::Other || charge <= free_size(state, part);
@@ -253,7 +253,7 @@ static std::expected<Address, SceInt32> place_block(SysmemState &state, MemState
         range = { fixed_base, size };
         alignment = unit;
     } else
-        alignment = std::max({ alignment, unit, std::min(std::bit_floor(size), MEMBLOCK_SIZE_MAX_ALIGNMENT) });
+        alignment = std::max({ alignment, unit, mem.block_alignment, std::min(std::bit_floor(size), MEMBLOCK_SIZE_MAX_ALIGNMENT) });
     const Address end = range.base + range.size;
     const std::lock_guard<std::mutex> lock(mem.mutex);
     for (Address from = range.base; from < end;) {
@@ -341,7 +341,7 @@ MemBlockRef alloc_shared_block(MemState &mem, SysmemState &state, std::string_vi
     const MemPartition &partition = USER_PARTITIONS[SCE_KERNEL_USER_SHARED];
     size = align(size, GUEST_PAGE_SIZE);
     const std::lock_guard<std::mutex> guard(state.mutex);
-    const Address base = allocate(mem, partition.base, partition.size, size, GUEST_PAGE_SIZE, name);
+    const Address base = allocate(mem, partition.base, partition.size, size, mem.block_alignment, name);
     if (!base)
         return nullptr;
     map_to_guest(mem, base, size, MemPerm::ReadOnly);

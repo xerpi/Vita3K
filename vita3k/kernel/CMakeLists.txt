@@ -35,3 +35,13 @@ if(TRACY_ENABLE_ON_CORE_COMPONENTS)
 	target_link_libraries(kernel PRIVATE tracy)
 endif()
 source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} FILES ${SOURCE_LIST})
+
+if(NOT ANDROID)
+	add_executable(
+		kernel-tests
+		tests/block_placement_tests.cpp
+	)
+
+	target_link_libraries(kernel-tests PRIVATE kernel googletest mem util)
+	add_test(NAME kernel COMMAND kernel-tests)
+endif()

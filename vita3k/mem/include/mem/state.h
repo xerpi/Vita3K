@@ -78,6 +78,9 @@ struct MemState {
     std::mutex mutex;
 
     uint32_t host_page_size = 0;
+    // What a memory block not at a fixed address starts on, a multiple of the guest page. The host page
+    // keeps blocks out of each other's host pages, the guest page packs small blocks closer.
+    uint32_t block_alignment = GUEST_PAGE_SIZE;
     Memory memory;
     AllocPageTable alloc_table;
     BitmapAllocator allocator;

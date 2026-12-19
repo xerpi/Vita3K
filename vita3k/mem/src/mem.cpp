@@ -83,6 +83,7 @@ bool init(MemState &state, const bool use_page_table) {
 
     // A host page holds whole guest pages
     assert(state.host_page_size >= GUEST_PAGE_SIZE);
+    state.block_alignment = state.host_page_size;
 
     state.invalid_access_logged.clear();
 
