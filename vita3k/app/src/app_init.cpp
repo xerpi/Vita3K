@@ -601,6 +601,9 @@ bool late_init(EmuEnvState &state) {
         LOG_ERROR("Failed to initialize memory for emulator state!");
         return false;
     }
+    // Small blocks pack on the guest page when they don't take a host page each
+    if (!state.cfg.align_blocks_to_host_page)
+        state.mem.block_alignment = GUEST_PAGE_SIZE;
     // The timer block is the first block of the app's address space
     if (!alloc_timer_block(state)) {
         LOG_ERROR("Failed to allocate the timer block!");
