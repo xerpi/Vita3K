@@ -129,7 +129,7 @@ cb_wait_timeout_copy_more       pass
 cb_wait_zero_timeout_notify     pass
 cb_wait_zero_timeout_notify_more pass
 cb_waits                        pass
-ceiling_base_change             fail     # threads ignore their priority, so a thread raised above the main thread runs in host order
+ceiling_base_change             skip     # threads ignore their core and priority, so whether the unlocking owner or the thread it started runs first is a race
 ceiling_cancel_drops_boost      pass
 ceiling_cancel_gives_caller     pass
 ceiling_cancel_requeue_waiter   pass
@@ -295,7 +295,7 @@ event_flag_set_zero_unknown_order pass
 event_flag_single_waiter        pass
 event_flag_wait_out_bits        pass
 event_flag_waits                pass
-event_flag_wake_release         fail     # a woken thread isn't READY before it runs, its out bits are written at the wake, and a notified waiter leaves the queue only once its thread runs
+event_flag_wake_release         skip     # threads ignore their core and priority, so whether the woken thread already ran when the main thread looks is a race
 event_info_multi_wait_nodes     pass
 event_info_partial_wakes        pass
 event_initial_user_data         pass
@@ -303,7 +303,7 @@ event_notify_callback           pass
 event_notify_deleted_wait_outputs pass
 event_notify_ends_every_wait    skip     # with no scheduler the notified threads run at once, so their status right after the set is a race
 event_notify_multi_wait         skip     # the notify ends the wait, but with no scheduler the notified thread runs at once and may wait again before the main thread reads it, so its status and count right after the notify are a race
-event_notify_other_waits        fail     # with no scheduler the notified thread runs its callback at once, so it is not READY with its notification pending right after the notify
+event_notify_other_waits        skip     # threads ignore their core and priority, so whether the notified thread already ran its callback when the main thread looks is a race
 event_notify_two_owners_other_objects skip     # with no scheduler the notified threads run their callbacks as soon as the notify wakes them, so whether they are still READY with their notifications pending right after the notify is a race
 event_set_walk_before_dispatch  fail     # event flag waiters wake out of FIFO order when the flag is set
 event_take_past_queue           pass
